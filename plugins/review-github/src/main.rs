@@ -64,7 +64,8 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let said = match args.as_slice() {
         [] => {
-            server::serve(description, handle, look, checks);
+            let listen = |pr| github::listen(&remote().ok()?, pr);
+            server::serve(description, handle, look, checks, listen);
             return ExitCode::SUCCESS;
         }
         ["--version"] => {
@@ -1057,7 +1058,7 @@ fn prune_daily(remote: &Remote) {
     }
 }
 
-/// How long `doctor`'s `gh --version` and `gh auth status` may each take.
+/// How long each of `doctor`'s calls of gh may take.
 /// dffy waits 3 seconds for the whole `doctor`, so they run side by side
 /// and one that doesn't answer is said in its own row. Picking the host
 /// may ask gh about a host not yet known to be GitHub's, uncapped, as
@@ -1067,7 +1068,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// For `dffy doctor`: whether gh is installed, and logged in to the host
 /// the API calls go to, the repository's, else gh's own. `gh auth status`
 /// asks that host, so it isn't free; no other request runs it for a host
-/// known to be GitHub's, they read the same from their first call.
+/// known to be GitHub's, they read the same from their first call. Once
+/// logged in, whether GitHub sends the account events, which is good to
+/// have and not needed.
 fn doctor() -> Value {
     let check =
         |name: &str, ok: bool, detail: &str| json!({"name": name, "ok": ok, "detail": detail});
@@ -1079,15 +1082,25 @@ fn doctor() -> Value {
             .unwrap_or_default()
     };
     let late = |command: &str| format!("`{command}` didn't answer in {}s", PROBE_TIMEOUT.as_secs());
-    let (version, auth) = std::thread::scope(|scope| {
+    let (version, auth, events) = std::thread::scope(|scope| {
         let auth = scope.spawn(|| {
             let host = Remote::pick(github_host).map_or_else(github::default_host, |r| r.host);
             github::use_host(&host);
-            probe_gh(&["auth", "status", "--hostname", &host])
+            let events = scope.spawn(|| {
+                // Asked of GitHub, which refuses an account it sends none.
+                let list = ["event", "subscription", "list", "--limit", "1"];
+                github::has_events()
+                    && matches!(probe_gh(&list), Ok(Some((status, _))) if status.success())
+            });
+            let auth = probe_gh(&["auth", "status", "--hostname", &host]);
+            let events = events
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            (auth, events)
         });
         let version = probe_gh(&["--version"]);
-        let auth = auth.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-        (version, auth)
+        let (auth, events) = auth.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        (version, auth, events)
     });
     let checks = match version {
         Err(e) => {
@@ -1096,7 +1109,7 @@ fn doctor() -> Value {
             } else {
                 format!("can't run gh: {e}")
             };
-            [
+            vec![
                 check("gh", false, &detail),
                 check("auth", false, "needs gh"),
             ]
@@ -1138,17 +1151,35 @@ fn doctor() -> Value {
                 }
                 None => check("gh", false, &late("gh --version")),
             };
-            [gh, auth]
+            let mut checks = vec![gh, auth];
+            if checks[1]["ok"] == true {
+                checks.push(if events {
+                    json!({"name": "events", "ok": true, "brief": "live events",
+                        "detail": "GitHub tells of a PR's changes as they happen"})
+                } else {
+                    let detail = format!(
+                        "GitHub is asked about a PR every {}s; hearing of changes as they \
+                         happen takes gh 2.105, github.com and GitHub's preview of event streams",
+                        server::CHECK_EVERY.as_secs()
+                    );
+                    json!({"name": "events", "ok": true, "info": true,
+                        "brief": "no live events", "detail": detail})
+                });
+            }
+            checks
         }
     };
     json!({ "checks": checks })
 }
 
 /// Runs gh with `args` to its end, or kills it after [`PROBE_TIMEOUT`]:
-/// its status and stdout, `None` when it didn't answer in time.
+/// its status and stdout, `None` when it didn't answer in time. A command
+/// that takes no host, as `gh event subscription list`, goes to the API
+/// calls' too.
 fn probe_gh(args: &[&str]) -> std::io::Result<Option<(ExitStatus, Vec<u8>)>> {
     let mut child = Command::new("gh")
         .args(args)
+        .env("GH_HOST", github::host())
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

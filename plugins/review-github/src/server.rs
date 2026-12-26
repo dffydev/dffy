@@ -5,10 +5,12 @@
 //! running and holds the next ones back. While dffy shows a review and you
 //! aren't idle, a watcher asks GitHub about it on its own cadence and
 //! pushes what changed. Another does for the review's checks, while dffy
-//! shows those.
+//! shows those. Where GitHub tells of the review's changes as they happen,
+//! both ask then too.
 
 use std::collections::HashMap;
-use std::io::{BufRead as _, Write as _};
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -26,8 +28,13 @@ const INVALID_PARAMS: i64 = -32602;
 /// The protocol's code for a request dffy cancelled.
 const CANCELLED: i64 = -32800;
 
-/// How often the review dffy shows is asked about while you're there.
-const CHECK_EVERY: Duration = Duration::from_secs(60);
+/// How often the review dffy shows is asked about while you're there,
+/// events or not: GitHub doesn't send again those missed while gh
+/// reconnects, and has none for some changes, such as a resolved thread or
+/// a check that starts.
+// TODO(amalucelli): ask less often while listening, here and for the
+// checks, once GitHub replays missed events and has one for each change.
+pub(crate) const CHECK_EVERY: Duration = Duration::from_secs(60);
 
 /// How often a review's checks are asked about for each request that takes:
 /// while some run, and once none does.
@@ -35,12 +42,13 @@ const RUNNING_EVERY: Duration = Duration::from_secs(20);
 const SETTLED_EVERY: Duration = Duration::from_secs(60);
 
 /// How often they're asked about at the least, and when little is left of
-/// the rate limit.
+/// the rate limit. How long until gh is tried again when it can't listen,
+/// too.
 const SELDOM: Duration = Duration::from_secs(10 * 60);
 
 /// How soon a review's checks are asked about again when dffy shows them
-/// again.
-const SHOWN_AGAIN: Duration = Duration::from_secs(10);
+/// again, or an event comes: the suites of a push end close together.
+const AGAIN: Duration = Duration::from_secs(10);
 
 /// Why a request failed: what to say, with what was done before it, and
 /// the JSON-RPC code.
@@ -177,6 +185,31 @@ struct Watch {
     /// Why it last failed, said once until that changes.
     failed: Option<String>,
     checks: WatchChecks,
+    /// The gh that listens to the review's events. Whoever takes it ends it.
+    listening: Option<Child>,
+    /// When gh may be tried again, once it couldn't listen.
+    listen_from: Option<Instant>,
+}
+
+impl Watch {
+    /// Has GitHub asked about the review now, and about its checks as soon
+    /// as [`AGAIN`] allows; those wait their turn while little is left of
+    /// the rate limit.
+    fn event(&mut self, now: Instant) {
+        self.due = Some(now);
+        let checks = &mut self.checks;
+        if !checks.low {
+            let soon = checks.asked.map_or(now, |(_, at)| now.max(at + AGAIN));
+            checks.due = checks.due.map(|due| due.min(soon));
+        }
+    }
+
+    fn stop_listening(&mut self) {
+        if let Some(mut gh) = self.listening.take() {
+            gh.kill().ok();
+            gh.wait().ok();
+        }
+    }
 }
 
 /// What the checks' watcher knows.
@@ -190,6 +223,8 @@ struct WatchChecks {
     said: Option<Value>,
     /// The review it last asked about, and when.
     asked: Option<(u64, Instant)>,
+    /// Little of the rate limit was left then.
+    low: bool,
 }
 
 static WATCH: LazyLock<(Mutex<Watch>, Condvar)> = LazyLock::new(Default::default);
@@ -286,6 +321,46 @@ fn wait_until_due(next: fn(&Watch) -> Option<(u64, Instant)>) -> (MutexGuard<'st
     }
 }
 
+/// Keeps the gh that `listen` makes running for the review dffy shows, and
+/// has GitHub asked at each line it prints, an event. An event only says
+/// when to ask, so one that comes twice or late does no harm. Where gh
+/// can't listen, as before its `event` command, off github.com or for an
+/// account GitHub sends no events to, the watchers' own cadence is all
+/// there is.
+fn listener(listen: fn(u64) -> Option<Command>) {
+    let (state, wake) = &*WATCH;
+    loop {
+        let (watch, pr) = wait_until_due(|watch| {
+            let from = watch.listen_from.unwrap_or_else(Instant::now);
+            watch.review.map(|pr| (pr, from))
+        });
+        drop(watch);
+        let command = listen(pr);
+        // Started under the lock, so what stops it finds it.
+        let mut watch = lock(state);
+        if watch.review != Some(pr) || watch.idle {
+            continue;
+        }
+        let events = command
+            .and_then(|mut gh| gh.spawn().ok())
+            .and_then(|gh| watch.listening.insert(gh).stdout.take());
+        drop(watch);
+        if let Some(events) = events {
+            for _ in BufReader::new(events).lines().map_while(Result::ok) {
+                lock(state).event(Instant::now());
+                wake.notify_all();
+            }
+            let mut watch = lock(state);
+            // Gone when it was stopped, and still there when it gave up.
+            if watch.listening.is_none() {
+                continue;
+            }
+            watch.stop_listening();
+        }
+        lock(state).listen_from = Some(Instant::now() + SELDOM);
+    }
+}
+
 /// Asks about the checks of the review whose checks dffy shows, at
 /// [`checks_every`]'s pace and as soon as you're back from idle, pushing
 /// what it last said once that's another.
@@ -303,6 +378,7 @@ fn checks_watcher(ask: fn(u64) -> Checks) {
         if watch.review != Some(pr) {
             continue;
         }
+        watch.low = checks.low;
         let next = Instant::now() + checks_every(&checks);
         // One due meanwhile stays, as when you came back from idle.
         watch.due = watch.due.map(|due| due.min(next));
@@ -342,11 +418,13 @@ fn heard(method: &str, params: &Value, cancels: &Mutex<HashMap<String, Arc<Atomi
             let review = params["id"].as_str().and_then(|id| id.parse().ok());
             let mut watch = lock(state);
             if watch.review != review {
+                watch.stop_listening();
                 *watch = Watch {
                     review,
                     idle: watch.idle,
                     due: Some(Instant::now() + CHECK_EVERY),
                     checks: std::mem::take(&mut watch.checks),
+                    listen_from: watch.listen_from,
                     ..Watch::default()
                 };
                 wake.notify_all();
@@ -358,12 +436,13 @@ fn heard(method: &str, params: &Value, cancels: &Mutex<HashMap<String, Arc<Atomi
             if checks.review != review {
                 let now = Instant::now();
                 let again = (checks.asked.filter(|(pr, _)| Some(*pr) == review))
-                    .map_or(now, |(_, at)| now.max(at + SHOWN_AGAIN));
+                    .map_or(now, |(_, at)| now.max(at + AGAIN));
                 *checks = WatchChecks {
                     review,
                     due: Some(again),
                     said: None,
                     asked: checks.asked,
+                    low: checks.low,
                 };
                 wake.notify_all();
             }
@@ -374,6 +453,9 @@ fn heard(method: &str, params: &Value, cancels: &Mutex<HashMap<String, Arc<Atomi
             if watch.idle && !idle {
                 watch.due = Some(Instant::now());
                 watch.checks.due = Some(Instant::now());
+            }
+            if idle {
+                watch.stop_listening();
             }
             watch.idle = idle;
             wake.notify_all();
@@ -391,15 +473,18 @@ pub(crate) type Handler = fn(&str, &Value, &Out) -> Option<Result<Value, Failure
 /// Serves dffy on stdin and stdout until it says `exit` or closes stdin.
 /// `initialize` answers with `describe`'s fields; `handle` answers every
 /// other request, `None` for a method it doesn't have. `look` is the
-/// watcher's question, and `checks` the checks' watcher's.
+/// watcher's question, and `checks` the checks' watcher's; `listen` makes
+/// the gh that prints a review's events, `None` where there are none.
 pub(crate) fn serve(
     describe: fn() -> Value,
     handle: Handler,
     look: fn(u64) -> Result<Looked, String>,
     checks: fn(u64) -> Checks,
+    listen: fn(u64) -> Option<Command>,
 ) {
     let spawn = |name: &str| std::thread::Builder::new().name(name.to_owned());
     spawn("watch").spawn(move || watcher(look)).ok();
+    spawn("events").spawn(move || listener(listen)).ok();
     spawn("checks").spawn(move || checks_watcher(checks)).ok();
     let cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> = Arc::default();
     let running = Arc::new((Mutex::new(0_usize), Condvar::new()));
@@ -419,7 +504,7 @@ pub(crate) fn serve(
             if heard(&method, &params, &cancels) {
                 continue;
             }
-            return;
+            break;
         };
         match method.as_str() {
             "initialize" => {
@@ -477,6 +562,9 @@ pub(crate) fn serve(
             done.notify_all();
         });
     }
+    let mut watch = lock(&WATCH.0);
+    watch.review = None;
+    watch.stop_listening();
 }
 
 fn initialize(params: &Value, describe: fn() -> Value) -> Result<Value, Failure> {
@@ -538,5 +626,31 @@ mod tests {
         assert_eq!(every(true, 1, true), 600);
         let limited = Checks::failed("You have exceeded a secondary rate limit");
         assert_eq!(checks_every(&limited).as_secs(), 600);
+    }
+
+    /// Many events at once, as when a push's suites end, take one request
+    /// for the checks, and none once little is left of the rate limit.
+    #[test]
+    fn events_spare_the_rate_limit() {
+        let now = Instant::now();
+        let later = now + SELDOM;
+        let due = |asked: Option<Instant>, low| {
+            let mut watch = Watch {
+                due: Some(later),
+                checks: WatchChecks {
+                    due: Some(later),
+                    asked: asked.map(|at| (7, at)),
+                    low,
+                    ..WatchChecks::default()
+                },
+                ..Watch::default()
+            };
+            watch.event(now);
+            assert_eq!(watch.due, Some(now));
+            watch.checks.due
+        };
+        assert_eq!(due(None, false), Some(now));
+        assert_eq!(due(Some(now), false), Some(now + AGAIN));
+        assert_eq!(due(Some(now), true), Some(later));
     }
 }

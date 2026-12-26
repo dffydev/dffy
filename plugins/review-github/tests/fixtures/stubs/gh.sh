@@ -6,7 +6,9 @@
 # without sleeps. GraphQL requests go to `requests` and `events`, REST ones
 # to `rest`, and every `gh api` names its host first, which goes to
 # `hostnames`. A $STUB/gh/slow file makes `--version` and `auth` hang for
-# the seconds it holds, as the process it becomes.
+# the seconds it holds, as the process it becomes. `event` is a command it
+# has only with a $STUB/gh/stream file, whose lines are the events it hears,
+# as they're added; each `event listen` goes to `listens`, its process first.
 printed() {
   n=$(grep -cv '"comments/apply"' "$STUB/out")
   echo $((n > 0 ? n - 1 : 0))
@@ -27,6 +29,17 @@ case "$1" in
       printf '%s\n  ✓ Logged in to %s account octocat (keyring)\n' "$4" "$4"; exit 0
     fi
     echo "You are not logged into any accounts on $4" >&2; exit 1 ;;
+  event)
+    if [ "$2" = listen ]; then printf '%s %s\n' "$$" "$*" >> "$STUB/listens"; fi
+    if [ ! -f "$STUB/gh/stream" ]; then
+      echo 'unknown command "event" for "gh"' >&2; exit 1
+    fi
+    if [ "$2" = listen ]; then exec tail -n +1 -f "$STUB/gh/stream"; fi
+    # Unlike `listen`, whose URL has the host, this goes to gh's own.
+    if [ "${GH_HOST:-github.com}" != github.com ]; then
+      echo 'event subscriptions are only available on github.com' >&2; exit 1
+    fi
+    exit 0 ;;
 esac
 if [ "$1" != api ] || [ "$2" != --hostname ] || [ -z "$3" ]; then
   echo "gh stub: a call without --hostname: $*" >&2; exit 1

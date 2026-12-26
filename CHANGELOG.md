@@ -2,6 +2,12 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Added
+
+- On github.com, dffy says that the PR shown has new commits or comments, and how its checks went, as soon as GitHub tells of it, for accounts in GitHub's preview of event streams with gh 2.105 or later. `dffy doctor --verbose` says whether yours is. See [review-github.md](docs/review-github.md#watching).
+
 ## 0.13.0 (2026-12-26)
 
 ### Added

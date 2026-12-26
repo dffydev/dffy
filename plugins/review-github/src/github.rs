@@ -243,7 +243,7 @@ pub(crate) fn use_host(host: &str) {
     HOST.get_or_init(|| host.to_owned());
 }
 
-fn host() -> String {
+pub(crate) fn host() -> String {
     HOST.get().cloned().unwrap_or_else(default_host)
 }
 
@@ -1194,6 +1194,39 @@ pub(crate) fn pull(remote: &Remote, pr: u64, etag: Option<&str>) -> Result<Optio
         head: string(&found["head"]["sha"]),
         updated_at: string(&found["updated_at"]),
     }))
+}
+
+/// The changes GitHub sends an event for, each of which moves what
+/// [`pull`] or [`checks`] answers.
+const EVENTS: &str = "com.github.pull_request.head.changed.v1,\
+    com.github.pull_request.state.changed.v1,\
+    com.github.pull_request.review.submitted.v1,\
+    com.github.pull_request.comment.created.v1,\
+    com.github.pull_request.merge_conflict.v1,\
+    com.github.pull_request.check_suite.status.changed.v1";
+
+/// Whether GitHub sends events from the repository's host at all.
+pub(crate) fn has_events() -> bool {
+    host() == "github.com"
+}
+
+/// The gh that prints a line for each event of the PR until it's killed,
+/// reconnecting by itself. It exits at once when it's older than the
+/// command, or when GitHub sends the account no events, a preview it lets
+/// accounts into.
+pub(crate) fn listen(remote: &Remote, pr: u64) -> Option<Command> {
+    let url = format!(
+        "https://github.com/{}/{}/pull/{pr}",
+        remote.owner, remote.name
+    );
+    let mut gh = Command::new("gh");
+    gh.args(["event", "listen", "--follow", "--resource", &url])
+        .args(["--event", EVENTS])
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    has_events().then_some(gh)
 }
 
 /// A PR's checks as GitHub has them now.

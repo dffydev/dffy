@@ -1289,11 +1289,20 @@ fn doctor_checks_gh_and_its_login() {
             {"name": "gh", "ok": true, "detail": "gh version 2.0.0 (stub)", "brief": "gh 2.0.0"},
             {"name": "auth", "ok": true, "detail": "Logged in to github.com account octocat (keyring)",
                 "brief": "logged in as octocat"},
+            {"name": "events", "ok": true, "info": true, "brief": "no live events",
+                "detail": "GitHub is asked about a PR every 60s; hearing of changes as they \
+                    happen takes gh 2.105, github.com and GitHub's preview of event streams"},
         ]})]
     );
     assert_eq!(
         fs::read_to_string(f.path("stub/auth")).expect("auth asked"),
         "auth status --hostname github.com\n"
+    );
+    f.stream();
+    assert_eq!(
+        f.run(&["doctor"]).lines[0]["checks"][2],
+        json!({"name": "events", "ok": true, "brief": "live events",
+            "detail": "GitHub tells of a PR's changes as they happen"})
     );
     f.log_out();
     let run = f.run(&["doctor"]);
@@ -1311,6 +1320,17 @@ fn doctor_checks_gh_and_its_login() {
             {"name": "auth", "ok": false, "detail": "needs gh"},
         ]})]
     );
+}
+
+/// Whether there are live events is asked of the repository's host, not of
+/// the one `GH_HOST` names.
+#[test]
+fn doctor_asks_about_events_where_the_repository_is() {
+    let f = Fixture::new();
+    f.stream();
+    let mut cmd = f.command(&f.stub_path());
+    let run = f.finish(cmd.env("GH_HOST", "ghe.example.com"), &["doctor"]);
+    assert_eq!(run.lines[0]["checks"][2]["brief"], "live events");
 }
 
 /// `doctor`'s gh calls run side by side, each for 2 seconds at most: a gh
@@ -1530,6 +1550,93 @@ fn watching_asks_github_by_etag_and_never_git() {
     assert_eq!(ssh.lines().count(), 1, "prepare's fetch alone: {ssh}");
 }
 
+impl Fixture {
+    /// Gives gh its `event` command, with no events yet.
+    fn stream(&self) {
+        fs::write(self.path("stub/gh/stream"), "").expect("write");
+    }
+
+    /// The process and arguments of the `n`th `gh event listen`, once it
+    /// runs.
+    fn listening(&self, n: usize) -> (String, String) {
+        let start = Instant::now();
+        loop {
+            if let Some(listen) = self.logged("stub/listens").get(n - 1) {
+                let (pid, args) = listen.split_once(' ').expect("a process");
+                return (pid.to_owned(), args.to_owned());
+            }
+            assert!(start.elapsed() < WAIT, "it didn't listen");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// Returns once the process `pid` is gone.
+fn ends(pid: &str) {
+    let start = Instant::now();
+    while Command::new("kill")
+        .args(["-0", pid])
+        .stderr(Stdio::null())
+        .status()
+        .expect("kill runs")
+        .success()
+    {
+        assert!(start.elapsed() < WAIT, "gh still listens");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Where gh can listen to the PR's events, one has GitHub asked right away,
+/// and what's pushed is GitHub's answer. gh listens only while dffy shows
+/// the PR and you aren't idle, and doesn't outlive the plugin.
+#[test]
+fn an_event_has_github_asked_at_once() {
+    let f = Fixture::new();
+    f.prepare();
+    f.stream();
+    f.pull_answer(None, "\"one\"", &f.head2, "2026-11-16T10:02:11Z");
+    let mut session = f.session(&mut f.command(&f.stub_path()));
+    session.notify("watch", &json!({"id": PR}));
+    let (pid, args) = f.listening(1);
+    assert!(
+        args.starts_with(&format!("event listen --follow --resource {URL} --event ")),
+        "{args}"
+    );
+    fs::write(f.path("stub/gh/stream"), "{\"type\":\"head\"}\n").expect("an event");
+    let push = session.next();
+    assert_eq!(push["method"], "head/moved", "{push}");
+    assert_eq!(push["params"], json!({"id": PR, "head": f.head2}));
+
+    session.notify("idle/changed", &json!({"idle": true}));
+    ends(&pid);
+    session.notify("idle/changed", &json!({"idle": false}));
+    let (pid, _) = f.listening(2);
+    session.notify("watch", &json!({"id": null}));
+    ends(&pid);
+    session.notify("watch", &json!({"id": PR}));
+    let (pid, _) = f.listening(3);
+    session.close();
+    ends(&pid);
+}
+
+/// A gh without `event`, or an account GitHub sends no events to, isn't
+/// tried again each time you're back, and the PR is asked about as ever.
+#[test]
+fn without_events_the_pr_is_asked_about_as_ever() {
+    let f = Fixture::new();
+    f.prepare();
+    f.pull_answer(None, "\"one\"", &f.head2, "2026-11-16T10:02:11Z");
+    let mut watching = f.watch();
+    // Idle before then, it would be stopped rather than have failed.
+    ends(&f.listening(1).0);
+    for _ in 0..3 {
+        watching.look();
+    }
+    let moved = json!({"method": "head/moved", "params": {"id": PR, "head": f.head2}});
+    assert_eq!(watching.settled(), [moved]);
+    assert_eq!(f.logged("stub/listens").len(), 1);
+}
+
 /// A change after an import between two looks is said, though one before that
 /// import was.
 #[test]
@@ -1539,6 +1646,13 @@ fn a_change_after_another_import_is_said_again() {
     let (posted, theirs) = ("2026-11-17T08:00:00Z", "2026-11-17T08:00:30Z");
     f.pull_answer(Some(1), "\"one\"", &f.head, posted);
     f.pull_answer(Some(2), "\"two\"", &f.head, theirs);
+    f.http(
+        "pull",
+        Some(3),
+        "304 Not Modified",
+        &[("Etag", "\"two\"")],
+        "",
+    );
     let mut watching = f.watch();
     watching.look();
     // What an import keeps of it.
@@ -1606,6 +1720,46 @@ impl Fixture {
         fs::remove_file(self.path("stub/gh/Checks.json")).expect("remove");
         answer
     }
+}
+
+/// An event has the checks asked about again too, 10 seconds after the last
+/// time at the soonest, but not while GitHub's last answer said that little
+/// is left of the rate limit.
+#[test]
+fn an_event_has_the_checks_asked_about_while_the_rate_limit_allows() {
+    let watched = |f: &Fixture, remaining: u64| {
+        f.prepare();
+        f.stream();
+        f.pull_answer(None, "\"one\"", &f.head, "2026-11-16T10:02:11Z");
+        let mut answer = f.checks_answer();
+        answer["data"]["rateLimit"]["remaining"] = json!(remaining);
+        f.graphql("Checks", None, &answer);
+        let rest = f.rest().len();
+        let mut checks = f.watch_checks();
+        checks.pushed();
+        checks.session.notify("watch", &json!({"id": PR}));
+        f.listening(1);
+        fs::write(f.path("stub/gh/stream"), "{\"type\":\"suite\"}\n").expect("an event");
+        let start = Instant::now();
+        while f.rest().len() == rest {
+            assert!(start.elapsed() < WAIT, "the event wasn't heard");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        checks.session
+    };
+    let asked = |f: &Fixture| f.operations().iter().filter(|o| *o == "Checks").count();
+    // The one with little left hears its event first, so it would have asked
+    // again by the time the other has.
+    let (low, plenty) = (Fixture::new(), Fixture::new());
+    let (low_session, plenty_session) = (watched(&low, 900), watched(&plenty, 4900));
+    let start = Instant::now();
+    while asked(&plenty) < 2 {
+        assert!(start.elapsed() < Duration::from_secs(15), "it didn't ask");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(asked(&low), 1);
+    low_session.close();
+    plenty_session.close();
 }
 
 const CONTEXTS: &str =

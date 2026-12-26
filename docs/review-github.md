@@ -52,6 +52,16 @@ A comment GitHub no longer has leaves the file, unless its thread holds your dra
 
 While dffy shows a PR and you aren't idle, the plugin asks GitHub's REST API about it every 60 seconds, and at once when you come back. An unchanged answer doesn't count against the rate limit. dffy then says when the PR has new commits or new comments, and `p` updates.
 
+It also asks as soon as GitHub tells of a change, where `gh event listen` works. That takes:
+
+- gh 2.105 or later.
+- A repository on github.com.
+- An account in GitHub's preview of [event streams](https://docs.github.com/en/integrations/how-tos/using-github-event-streams), which has a waitlist.
+
+GitHub tells of new commits, submitted reviews, conversation comments, merge conflicts, a check suite that ended, and a PR merged, closed, reopened, made a draft or marked ready. Other changes, such as a resolved thread or a check that starts, show at the next regular check.
+
+While dffy shows a PR and you aren't idle, one `gh event listen` runs. It uses one of your account's event subscriptions for each PR, which GitHub ends after 24 hours. When gh can't listen, the plugin tries again after 10 minutes. `dffy doctor --verbose` says whether your account gets events.
+
 ### Checks
 
 While dffy shows the PR's checks and you aren't idle, the plugin reads the check runs and commit statuses of the PR's last commit, and whether it can be merged. It asks:
@@ -59,6 +69,7 @@ While dffy shows the PR's checks and you aren't idle, the plugin reads the check
 - Every 20 seconds while a check runs.
 - Every 60 seconds otherwise.
 - Every 10 minutes once less than a fifth of the rate limit is left.
+- When GitHub [tells of a change](#watching), at most every 10 seconds, and not while that little of the rate limit is left.
 
 Each request counts against the rate limit. A check run again is listed once, as it last went.
 

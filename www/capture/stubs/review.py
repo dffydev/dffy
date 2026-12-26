@@ -43,7 +43,8 @@ DESCRIPTION = {
 }
 
 # (path, the line's text, ago, [(author, text, ago)], resolved); the first
-# comment is the thread's, the rest its replies.
+# comment is the thread's, the rest its replies. An empty author is the user,
+# whose threads are on the commit they last reviewed, the one before HEAD.
 THREADS = [
     (
         "report/report.go",
@@ -69,21 +70,26 @@ THREADS = [
     (
         "limit/limiter.go",
         "\tleft := 1 - float64(t.Sub(start))/float64(l.Window)",
-        timedelta(hours=1),
-        [("devon", "`left` reads like a direction to me. `prevWeight`?", timedelta(hours=1))],
+        timedelta(hours=5),
+        [("", "`left` reads like a direction to me. `prevWeight`?", timedelta(hours=5))],
         True,
     ),
     (
         "client/src/client.ts",
         "      await sleep(wait * 1000);",
-        timedelta(minutes=50),
+        timedelta(hours=5),
         [
             (
-                "maya",
+                "",
                 "With two retries by default, a caller can wait three windows before "
                 "this throws. Should retries be opt-in?",
-                timedelta(minutes=50),
-            )
+                timedelta(hours=5),
+            ),
+            (
+                "ana",
+                "I'd keep two, since each waits only as long as the server says. Fine with you?",
+                timedelta(hours=1),
+            ),
         ],
         False,
     ),
@@ -133,7 +139,7 @@ def ops() -> list[dict[str, object]]:
                 "ref": "github:PR_kwDOtst42",
                 "kind": "description",
                 "author": "ana",
-                "created": stamp(timedelta(hours=5)),
+                "created": stamp(timedelta(hours=7)),
                 "url": URL,
                 "text": "Clients were able to send twice their limit across a window reset. "
                 "This counts the overlapping part of the previous window too.\n\n"
@@ -182,7 +188,7 @@ def prepare(request: int) -> None:
         "url": URL,
         "base": rev("main"),
         "head": rev("HEAD"),
-        "last_reviewed_head": None,
+        "last_reviewed_head": rev("HEAD~1"),
         "state": "open",
         "checkout": "gh pr checkout 42",
         "yours": False,

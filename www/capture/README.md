@@ -10,7 +10,7 @@ It needs:
 
 ```sh
 python3 -I www/capture/capture.py           # every scene, from the repository's root
-python3 -I capture/capture.py hero          # one scene, from www/
+python3 -I capture/capture.py claude        # one scene, from www/
 python3 -I capture/capture.py --check       # capture each twice, say where they differ
 ```
 

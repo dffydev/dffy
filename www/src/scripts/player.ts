@@ -136,7 +136,7 @@ export function mount(root: HTMLElement) {
   // The ring's animation is the clock: each lap moves to the next frame, and
   // it only runs while playing and in view. Playing starts on its own except
   // under reduced motion; a step, the next button or a key pauses it, and a
-  // click on the screen, which only focuses or enlarges it, doesn't.
+  // click on the screen, which only focuses it, doesn't.
   const play = root.querySelector<HTMLButtonElement>('.controls .play');
   if (play) {
     const playing = (on: boolean) => {
@@ -202,11 +202,6 @@ export function mount(root: HTMLElement) {
       if (dialog.open) dialog.close();
       else open();
     });
-    if (root.classList.contains('small')) {
-      win.addEventListener('click', () => {
-        if (!dialog.open) open();
-      });
-    }
   }
 
   buttons.forEach((b, i) => b.addEventListener('click', () => show(i, i ? b.textContent!.trim() : undefined)));

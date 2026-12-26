@@ -24,7 +24,7 @@ const SECTIONS = [
 // A dffy screen the site's capture recorded in the app's two themes. A theme's card draws the
 // one of its scheme, on the background that theme is made for, to show how the theme sits
 // around the real thing.
-const CAPTURE = { file: "../../www/src/mocks/hero.json", rows: 22 } as const;
+const CAPTURE = { file: "../../www/src/mocks/diff.json", rows: 22 } as const;
 
 interface CaptureStyle { fg?: string; bg?: string; b?: 1 }
 interface Capture { styles: CaptureStyle[]; light?: CaptureStyle[]; frames: { lines: [number, string][][] }[] }

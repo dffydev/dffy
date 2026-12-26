@@ -27,6 +27,11 @@ const logo = badger.replace('<g id="animal">', '<g class="turn">$&').replace(
   <path class="earth" d="M0 560V478C80 440 170 456 256 448C340 440 440 446 512 480V560Z"/></svg>`,
 );
 
+// The frames that the claude and pr mocks open on: Claude's reply in the thread, and the overview
+// of a review that was answered.
+const reply = 5;
+const stands = 4;
+
 const others: { icon: Vendor; how: string; href: string }[] = [
   { icon: 'pi', how: 'Reads diffs and answers threads, set up with dffy agents setup.', href: '/docs/agents/' },
   { icon: 'amp', how: 'Reads diffs and answers threads, set up with dffy agents setup.', href: '/docs/agents/' },
@@ -60,11 +65,26 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     </div>
     <div class="hero-mock">
       <div class="stage">
-        <Terminal scene="hero" title="dffy main...feature/sliding-window" sidebar />
-        <Phone scene="hero" class="hero-phone" />
+        <Terminal scene="claude" title="dffy --watch" start={reply} sidebar />
+        <Phone scene="claude" frame={reply} class="hero-phone" />
       </div>
     </div>
   </section>
+
+  <Band
+    id="claude"
+    icon="claude"
+    kicker="Claude Code"
+    title="Comment on a line. Claude answers in the thread."
+    setup={['claude plugin marketplace add dffydev/dffy', 'claude plugin install dffy@dffy']}
+    more={{ href: '/guides/review-your-agents-turn/', label: "Review your agent's turn" }}
+  >
+    <p>
+      Review like a pull request. <kbd>c</kbd> comments on a line, and <kbd>h</kbd> sends your comments to the Claude
+      Code session in the same repository. Claude makes each change and replies in the thread. <kbd>'</kbd> shows only
+      what changed since.
+    </p>
+  </Band>
 
   <section class="panel reveal" aria-labelledby="walkthrough-title">
   <div class="viewer page">
@@ -109,37 +129,6 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
   </div>
   </section>
 
-  <Bench />
-
-  <section class="panel reveal" aria-labelledby="viewer-title">
-  <div class="viewer page">
-    <p class="kicker">Read the code</p>
-    <h2 id="viewer-title">See functions, not just lines</h2>
-    <p class="sub">
-      The outline lists the functions and types the change adds, changes or removes, and where they're used.
-      <kbd>3</kbd> hides the tests, then the bodies of new functions. Open any file whole, jump to a definition, or
-      search the diff.
-    </p>
-    <Terminal scene="reading" title="dffy main...feature/sliding-window" />
-  </div>
-  </section>
-
-  <Band
-    id="claude"
-    icon="claude"
-    kicker="Claude Code"
-    title="Comment on a line. Claude answers in the thread."
-    setup={['claude plugin marketplace add dffydev/dffy', 'claude plugin install dffy@dffy']}
-    more={{ href: '/guides/review-your-agents-turn/', label: "Review your agent's turn" }}
-  >
-    <p>
-      Review like a pull request. <kbd>c</kbd> comments on a line, and <kbd>h</kbd> sends your comments to the Claude
-      Code session in the same repository. Claude makes each change and replies in the thread. <kbd>'</kbd> shows only
-      what changed since.
-    </p>
-    <Terminal slot="mock" scene="claude" title="dffy --watch" />
-  </Band>
-
   <Band
     id="codex"
     icon="codex"
@@ -176,6 +165,36 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     </ul>
   </div>
   </section>
+
+  <Band
+    id="github"
+    icon="github"
+    kicker="Pull requests"
+    title="Know where your review stands"
+    more={{ href: '/guides/review-a-pull-request/', label: 'Review a pull request' }}
+  >
+    <p>
+      <code>dffy pr</code> opens a GitHub pull request with its threads and CI, and <kbd>P</kbd> posts your review.
+      When you come back, <kbd>:</kbd> counts the commits and lines that came since, and which of your comments were
+      resolved, got a reply, or had their code changed.
+    </p>
+    <Terminal slot="mock" scene="pr" title="dffy pr 42" start={stands} />
+  </Band>
+
+  <section class="panel reveal" aria-labelledby="viewer-title">
+  <div class="viewer page">
+    <p class="kicker">Read the code</p>
+    <h2 id="viewer-title">See functions, not just lines</h2>
+    <p class="sub">
+      The outline lists the functions and types the change adds, changes or removes, and where they're used.
+      <kbd>3</kbd> hides the tests, then the bodies of new functions. Open any file whole, jump to a definition, or
+      search the diff.
+    </p>
+    <Terminal scene="reading" title="dffy main...feature/sliding-window" />
+  </div>
+  </section>
+
+  <Bench />
 
   <Band
     id="rex"
@@ -219,10 +238,7 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
           ))
         }
       </ul>
-      <div class="pmocks">
-        <Terminal scene="renderers" title="dffy main...feature/sliding-window" small />
-        <Terminal scene="pr" title="dffy pr 42" small />
-      </div>
+      <Terminal scene="renderers" title="dffy main...feature/sliding-window" />
       <p class="own">
         Write your own: a <a href="/docs/plugin-protocols/#the-renderer-protocol-version-1">renderer</a> draws a file type, a <a href="/docs/plugin-protocols/#the-review-protocol-version-1">review plugin</a> brings another code host, an <a href="/docs/plugins/#the-agents-and-their-recipes">agent recipe</a> runs another agent.
       </p>
@@ -238,7 +254,7 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
       <img src="/favicon.svg" width="64" height="64" alt="" loading="lazy" />
       <h2 id="cta-title">Try it on your next diff</h2>
       <Install id="install-again" />
-      <p class="links"><a href="/docs/usage/">Usage</a><a href="/docs/keys/">Every key</a><a href="/changelog/">Changelog</a></p>
+      <p class="links"><a href="/docs/usage/">Usage</a><a href="/docs/keys/">Every key</a><a href="/changelog/">Changelog</a><a href="https://github.com/dffydev/dffy">Source</a></p>
     </div>
   </section>
 </Base>
@@ -802,11 +818,6 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     font-size: 14px;
     line-height: 1.5;
   }
-  .pmocks {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
-  }
   .own {
     margin: 0;
     color: var(--muted);
@@ -830,11 +841,6 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     display: flex;
     gap: 20px;
     margin: 20px 0 0;
-  }
-  @media (max-width: 1000px) {
-    .pmocks {
-      grid-template-columns: 1fr;
-    }
   }
   @media (max-width: 760px) {
     .hero {

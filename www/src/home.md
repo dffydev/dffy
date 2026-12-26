@@ -1,6 +1,6 @@
 # dffy
 
-> dffy is a fast git diff viewer for the terminal, built for reviewing the code your coding agent writes. It runs on Linux and macOS, x86_64 and arm64.
+> dffy is a fast, open source git diff viewer for the terminal, built for reviewing the code your coding agent writes. It runs on Linux and macOS, x86_64 and arm64. The [source](https://github.com/dffydev/dffy) is MIT licensed.
 
 The viewer opens a Linux kernel release diff, 13,168 files and a 48MB patch, in 8.1ms ([benchmarks](docs/benchmarks.md)). It also works as git's pager, as the `git add -p` filter and as a difftool ([git integration](docs/git.md)).
 
@@ -19,7 +19,7 @@ The GitHub, Markdown, Mermaid and agent plugins come with it. Other ways: [insta
 - A [walkthrough](docs/walkthrough.md) explains a change in parts to read in order. The agent that made the change writes it, with `dffy walkthrough apply --as <name>`.
 - A check has an agent look for what's wrong, unsafe, slow or untested, and fix a problem after proving it with a failing test ([checking a change](docs/viewer.md#checking-a-change), [findings](docs/findings.md)).
 - [Review comments](docs/comments.md) are threads on lines. An agent reads them with `dffy comments --open` and replies with `dffy comments apply --as <name>`. It never resolves a thread and never posts to a code host.
-- `dffy pr` reviews a GitHub pull request ([GitHub pull requests](docs/review-github.md)).
+- `dffy pr` reviews a GitHub pull request ([GitHub pull requests](docs/review-github.md)). Its overview counts what came since your last review and what became of each comment ([where a review stands](docs/viewer.md#where-a-review-stands)).
 
 ## Setting up an agent
 

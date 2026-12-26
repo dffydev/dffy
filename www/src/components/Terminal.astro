@@ -18,8 +18,6 @@ interface Props {
   bare?: boolean;
   // Rex's sidebar, open; it takes width from the screen, so only the hero has it.
   sidebar?: boolean;
-  // Drawn too small to read, so a click opens it large first.
-  small?: boolean;
   class?: string;
 }
 
@@ -30,7 +28,6 @@ const {
   start = 0,
   bare = false,
   sidebar = false,
-  small = false,
   class: className,
 } = Astro.props;
 const sessions = [
@@ -48,7 +45,7 @@ const keyLabel = (key: string) => glyphs[key] ?? key.replace(/^ctrl\+/, '⌃');
 ---
 
 <figure
-  class:list={['term', `m-${name}`, `steps-${steps}`, small && 'small', className]}
+  class:list={['term', `m-${name}`, `steps-${steps}`, className]}
   data-scene={name}
   data-start={start}
   data-count={frames.length}
@@ -166,8 +163,7 @@ const keyLabel = (key: string) => glyphs[key] ?? key.replace(/^ctrl\+/, '⌃');
     transition: opacity 0.2s, color 0.2s;
   }
   .window:hover .expand,
-  .expand:focus-visible,
-  .small .expand {
+  .expand:focus-visible {
     opacity: 1;
   }
   .expand:hover {
@@ -179,12 +175,6 @@ const keyLabel = (key: string) => glyphs[key] ?? key.replace(/^ctrl\+/, '⌃');
   }
   .window:global(.zoomed) .expand .shut {
     display: block;
-  }
-  .small .window {
-    cursor: zoom-in;
-  }
-  .small .window:global(.zoomed) {
-    cursor: default;
   }
   .zoom {
     width: min(1500px, 100vw - 48px);

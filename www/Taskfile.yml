@@ -40,7 +40,7 @@ tasks:
       - bun scripts/budget.ts
 
   capture:
-    desc: "Record the mocks from a release build in Rex windows, every scene or the ones named, e.g. task capture -- hero"
+    desc: "Record the mocks from a release build in Rex windows, every scene or the ones named, e.g. task capture -- claude"
     cmds:
       # The review and agent plugins are stubs in capture/stubs, so they aren't built.
       - cargo build --release -p dffy -p dffy-render-markdown -p dffy-render-mermaid

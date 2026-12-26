@@ -36,12 +36,14 @@ for (const page of pages(dist)) {
     join(dist, 'mocks', `${s}.json`),
   );
 
-  // Astro inlines small scripts, so those count as their gzipped text.
+  // Astro inlines small scripts, so those count as their gzipped text, and in the first load as
+  // part of the HTML.
   const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
     .filter((m) => m[1].trim())
     .reduce((n, m) => n + gzipSync(m[1], { level: 9 }).length, 0);
-  const script = scripts.reduce((n, p) => n + gz(p), 0) + inline;
-  const first = gzipSync(html, { level: 9 }).length + [...fonts, ...images].reduce((n, p) => n + statSync(p).size, 0) + script;
+  const loaded = scripts.reduce((n, p) => n + gz(p), 0);
+  const script = loaded + inline;
+  const first = gzipSync(html, { level: 9 }).length + [...fonts, ...images].reduce((n, p) => n + statSync(p).size, 0) + loaded;
   const lazy = mocks.reduce((n, p) => n + gz(p), 0);
   const over = [
     first > budget.first && `first load ${kb(first)} > ${kb(budget.first)}`,

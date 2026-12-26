@@ -16,7 +16,7 @@ scheme, `styles` (dark) and `light`, which its runs index alike. A style
 leaves out a color that is its terminal's own, for the site to draw.
 
     python3 -I www/capture/capture.py            # every scene
-    python3 -I www/capture/capture.py hero pr    # some of them
+    python3 -I www/capture/capture.py claude pr  # some of them
 """
 
 import argparse
@@ -566,7 +566,7 @@ class Scene:
     tree: fixture.Tree = "branch"
     agent: str = "claude"
     # Side by side on the wide variant. The fixture's lines fit a split
-    # pane at 150 columns only in the files hero shows split.
+    # pane at 150 columns only in the files diff shows split.
     split: bool = False
     sizes: dict[str, tuple[int, int]] = field(default_factory=lambda: SIZES)
 
@@ -744,7 +744,7 @@ SCENES: dict[str, Scene] = {
     s.name: s
     for s in [
         Scene(
-            "hero",
+            "diff",
             branch("limit/limiter.go"),
             lambda v: [
                 Frame("A branch's changes, a file at a time."),
@@ -878,10 +878,16 @@ SCENES: dict[str, Scene] = {
             lambda r: ["pr", "42"],
             lambda v: [
                 Frame("dffy pr 42: the pull request's diff, with its threads.", expect="PR #42"),
-                Frame("m goes to the next thread.", "m", "maya"),
-                Frame("And on into the next file with threads: a resolved one, folded.", "m", "devon"),
-                Frame("A reviewer's question on the new report, and the author's answer.", "m", "ana"),
-                Frame("The overview has the PR's CI: a required check failed.", ":", "1 of 4 failed"),
+                Frame("m goes to the next thread: your question, and the author's answer.", "m", "I'd keep two"),
+                Frame("And on into the next file with threads: one of yours, resolved and folded.", "m", "limiter.go"),
+                Frame("Another reviewer's question on the new report.", "m", "maya"),
+                Frame("The overview says what came since your last review, and what became of your comments.", ":",
+                      "SINCE YOUR LAST REVIEW"),
+                Frame("A row has its comments, with their code beside it.", "j", "client.ts:3", again=True),
+                Press(("k", "k")),
+                # A phone's status line has no room to say so.
+                Frame("enter on the commits shows only what's new since your last review.", "enter",
+                      "since your review" if v == "wide" else "report.go"),
             ],
         ),
         Scene(

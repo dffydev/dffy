@@ -1,6 +1,6 @@
 ---
 // A home page section about one integration: its mark, what it does with
-// dffy, how to set it up, and a mock in the `mock` slot.
+// dffy, how to set it up, and optionally a mock in the `mock` slot.
 import Icon from './Icon.astro';
 import type { Vendor } from '../lib/vendors';
 import { vendors } from '../lib/vendors';
@@ -48,6 +48,9 @@ const setupHtml = setup
     gap: 24px;
     max-width: 820px;
     margin-bottom: 40px;
+  }
+  .head:last-child {
+    margin-bottom: 0;
   }
   .mark {
     display: grid;

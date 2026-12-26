@@ -877,16 +877,24 @@ SCENES: dict[str, Scene] = {
             "pr",
             lambda r: ["pr", "42"],
             lambda v: [
+                # As the last review left it: read by an agent, its one decision settled, and the
+                # check that dffy suggests turned down.
+                Press((":",), "NOT READ YET"),
+                Press(("R", "enter"), "IN 5 PARTS"),
+                Press((*("j",) * 6, "a"), "YOUR CALL"),
+                Press((*("j",) * 8, "a"), "for problems"),
+                Press(("g", "esc")),
                 Frame("dffy pr 42: the pull request's diff, with its threads.", expect="PR #42"),
                 Frame("m goes to the next thread: your question, and the author's answer.", "m", "I'd keep two"),
                 Frame("And on into the next file with threads: one of yours, resolved and folded.", "m", "limiter.go"),
                 Frame("Another reviewer's question on the new report.", "m", "maya"),
-                Frame("The overview says what came since your last review, and what became of your comments.", ":",
-                      "SINCE YOUR LAST REVIEW"),
-                Frame("A row has its comments, with their code beside it.", "j", "client.ts:3", again=True),
+                Frame("The overview says if it can go in. It's your call: one of your comments isn't resolved.", ":",
+                      "isn't resolved"),
+                Frame("Your comments, counted by what became of them, each with its code.", "j", "client.ts:3",
+                      again=True),
                 Press(("k", "k")),
                 # A phone's status line has no room to say so.
-                Frame("enter on the commits shows only what's new since your last review.", "enter",
+                Frame("enter on the commits lists what's new since your last review, and shows only that.", "enter",
                       "since your review" if v == "wide" else "report.go"),
             ],
         ),
@@ -911,7 +919,8 @@ SCENES: dict[str, Scene] = {
                 Frame("A file the agent adds shows as soon as it's written.", "f", "http_test.go"),
             ],
             tree="work",
-            sizes={"wide": (120, 34), "phone": (48, 40)},
+            # Short enough to float inside the home page's Rex window.
+            sizes={"wide": (120, 26), "phone": (48, 40)},
         ),
     ]
 }

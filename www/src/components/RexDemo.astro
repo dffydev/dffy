@@ -163,8 +163,15 @@ listening on <span class="p">http://localhost:8080</span>
   .rex-demo {
     min-width: 0;
   }
+  /* The viewer floats in the window's own cell, so the window is always tall enough for it. */
   .window {
     position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .window > :global(.rex),
+  .float {
+    grid-area: 1 / 1;
   }
   .shell {
     height: 480px;
@@ -291,8 +298,10 @@ listening on <span class="p">http://localhost:8080</span>
     font-size: 12px;
   }
   .float {
-    position: absolute;
-    inset: 64px 28px 28px 28px;
+    position: relative;
+    place-self: center;
+    width: min(960px, 100% - 32px);
+    margin-block: 14px;
     border-radius: 12px;
     box-shadow: 0 30px 80px -10px rgb(0 0 0 / 0.85);
     animation: pop 0.35s var(--ease);
@@ -349,12 +358,14 @@ listening on <span class="p">http://localhost:8080</span>
       background: transparent;
     }
   }
-  @media (max-width: 760px) {
-    .window :global(.side) {
+  @media (max-width: 860px) {
+    .window :global(.side:not(aside)) {
       display: none;
     }
+    /* Below the window's top row, which is over the panes at this width. */
     .float {
-      inset: 46px 8px 8px 8px;
+      width: calc(100% - 16px);
+      margin-block: 42px 8px;
     }
   }
 </style>

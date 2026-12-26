@@ -46,7 +46,7 @@ const { project = 'limiter', sessions, split = false, sidebar = true, class: cla
       {
         sessions.map((s) => (
           <li class:list={[s.active && 'on']}>
-            <span class:list={['badge', s.icon]}>
+            <span class="badge">
               {s.icon === 'dffy' && <img src="/favicon.svg" width="14" height="14" alt="" loading="lazy" />}
               {s.icon === 'claude' && <Icon name="claude" size={12} />}
               {s.icon === 'shell' && '>_'}
@@ -220,6 +220,7 @@ const { project = 'limiter', sessions, split = false, sidebar = true, class: cla
   }
   @media (max-width: 860px) {
     .rex {
+      grid-template-rows: auto 1fr;
       grid-template-columns: minmax(0, 1fr);
     }
     .side {
@@ -231,6 +232,7 @@ const { project = 'limiter', sessions, split = false, sidebar = true, class: cla
     }
     .top {
       height: 36px;
+      padding-right: 40px;
     }
     .panes {
       padding-top: 0;

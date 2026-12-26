@@ -21,6 +21,10 @@ FIXTURE = Path(__file__).resolve().parent.parent / "fixture"
 READ_CHANGE = "You're reading a change to a program"
 CHECK_CHANGE = "Review this change to a program"
 
+# In the description of the pull request that review.py serves, which a read of it has in its
+# prompt. That read finds one decision, so that where the review stands fits on the screen with it.
+REQUEST = "for the usage dashboard"
+
 SUMMARY = (
     "Requests are counted over a sliding window instead of a fixed one, and each "
     "client's request count is sent to a metrics service every minute."
@@ -244,9 +248,9 @@ def numbered(value: object) -> object:
     return value
 
 
-def read_change() -> str:
+def read_change(prompt: str) -> str:
     found: list[dict[str, object]] = [{"summary": SUMMARY}, {"what": WHAT}]
-    for d in DECISIONS:
+    for d in DECISIONS[:1] if REQUEST in prompt else DECISIONS:
         proof = [
             {"path": path, "side": side, "lines": lines_of(path, side, first, count), "note": note}
             for path, side, first, count, note in PROOFS[str(d["stake"])]
@@ -274,7 +278,7 @@ def ask(request: object, params: dict[str, object]) -> None:
         time.sleep(0.2)
     if prompt.startswith(READ_CHANGE):
         result: dict[str, object] = {
-            "text": read_change(),
+            "text": read_change(prompt),
             "read": [],
             "took": {"ms": 128000, "first_ms": 21000, "sent_tokens": 184000, "wrote_tokens": 6100},
         }

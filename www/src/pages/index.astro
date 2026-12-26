@@ -27,15 +27,20 @@ const logo = badger.replace('<g id="animal">', '<g class="turn">$&').replace(
   <path class="earth" d="M0 560V478C80 440 170 456 256 448C340 440 440 446 512 480V560Z"/></svg>`,
 );
 
-// The frames that the claude and pr mocks open on: Claude's reply in the thread, and the overview
-// of a review that was answered.
+// The frames that the mocks open on: Claude's reply in the thread, a problem that the check found, a
+// decision with its keys, the overview of a review that was answered, and a Markdown file rendered.
 const reply = 5;
+const problem = 2;
+const decision = 3;
 const stands = 4;
+const rendered = 1;
 
-const others: { icon: Vendor; how: string; href: string }[] = [
-  { icon: 'pi', how: 'Reads diffs and answers threads, set up with dffy agents setup.', href: '/docs/agents/' },
-  { icon: 'amp', how: 'Reads diffs and answers threads, set up with dffy agents setup.', href: '/docs/agents/' },
-  { icon: 'mcp', how: 'For agents without a shell, dffy mcp serves the same as tools.', href: '/docs/mcp/' },
+const agents: { icon: Vendor; how: string; href: string }[] = [
+  { icon: 'claude', how: 'With the plugin, your open session answers.', href: '/docs/agents/#claude-code' },
+  { icon: 'codex', how: 'Fixes, explains and checks changes.', href: '/docs/plugins/#the-agents-and-their-recipes' },
+  { icon: 'pi', how: 'Fixes, explains and checks changes.', href: '/docs/plugins/#the-agents-and-their-recipes' },
+  { icon: 'amp', how: 'Fixes what you comment on.', href: '/docs/agents/' },
+  { icon: 'mcp', how: 'For agents without a shell.', href: '/docs/mcp/' },
 ];
 const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text: string; href: string }[] = [
   { name: 'dffy-render-markdown', kind: 'Renderer', glyph: 'M↓', text: 'Shows Markdown files rendered, and what changed block by block.', href: '/docs/plugins/#renderer-plugins' },
@@ -72,18 +77,30 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
   </section>
 
   <Band
-    id="claude"
-    icon="claude"
-    kicker="Claude Code"
-    title="Comment on a line. Claude answers in the thread."
-    setup={['claude plugin marketplace add dffydev/dffy', 'claude plugin install dffy@dffy']}
+    id="agents"
+    kicker="Works with your agent"
+    title="Comment on a line. Your agent answers in the thread."
+    setup={['dffy agents setup']}
     more={{ href: '/guides/review-your-agents-turn/', label: "Review your agent's turn" }}
   >
     <p>
-      Review like a pull request. <kbd>c</kbd> comments on a line, and <kbd>h</kbd> sends your comments to the Claude
-      Code session in the same repository. Claude makes each change and replies in the thread. <kbd>'</kbd> shows only
-      what changed since.
+      <kbd>c</kbd> comments on a line, <kbd>h</kbd> sends your comments. Your agent makes the changes and replies.
     </p>
+    <ul slot="mock" class="agents">
+      {
+        agents.map((a) => (
+          <li>
+            <a href={a.href}>
+              <Icon name={a.icon} size={28} />
+              <span>
+                <strong>{vendors[a.icon].label}</strong>
+                {a.how}
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
   </Band>
 
   <section class="panel reveal" aria-labelledby="walkthrough-title">
@@ -99,8 +116,8 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
       <div>
         <dt>Who writes it</dt>
         <dd>
-          The agent that made the change, since it knows why: press <kbd>`</kbd> in Claude Code. Or press <kbd>R</kbd>
-          and another agent reads the code and writes it.
+          The agent that made the change, since it knows why: <kbd>`</kbd> asks its session. Or press <kbd>R</kbd> and
+          another agent reads the code and writes it.
         </dd>
       </div>
       <div>
@@ -124,45 +141,20 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
       <kbd>C</kbd> has your agent look for bugs, security issues, slow code, missing tests, and what you asked for but
       didn't get. <kbd>f</kbd> fixes a problem after proving it with a failing test.
     </p>
-    <Terminal scene="checking" title="dffy --watch" />
+    <Terminal scene="checking" title="dffy --watch" start={problem} />
     <a class="more" href="/docs/viewer/#checking-a-change">Checking a change →</a>
   </div>
   </section>
 
-  <Band
-    id="codex"
-    icon="codex"
-    kicker="Codex"
-    title="Ask Codex what you need to decide"
-    setup={['dffy agents setup']}
-    more={{ href: '/docs/viewer/#decisions-by-an-agent', label: 'Decisions by an agent' }}
-  >
-    <p>
-      <kbd>R</kbd> has Codex explain the change and list what you need to decide before merging. <kbd>a</kbd> asks it
-      about a thread. Both are read-only. To act on a decision, select it and press <kbd>f</kbd>, then
-      <kbd>enter</kbd>.
+  <section class="panel reveal" aria-labelledby="deciding-title">
+  <div class="viewer page">
+    <p class="kicker">What's up to you</p>
+    <h2 id="deciding-title">Know what you need to decide</h2>
+    <p class="sub">
+      <kbd>R</kbd> has your agent list what could go wrong. Accept each one, or have it fixed.
     </p>
-    <Terminal slot="mock" scene="codex" title="dffy main...feature/sliding-window" />
-  </Band>
-
-  <section class="others panel reveal" aria-labelledby="others-title">
-  <div class="page">
-    <h2 id="others-title">Also works with</h2>
-    <ul>
-      {
-        others.map((o) => (
-          <li>
-            <a href={o.href}>
-              <Icon name={o.icon} size={28} />
-              <span>
-                <strong>{vendors[o.icon].label}</strong>
-                {o.how}
-              </span>
-            </a>
-          </li>
-        ))
-      }
-    </ul>
+    <Terminal scene="codex" title="dffy main...feature/sliding-window" start={decision} />
+    <a class="more" href="/docs/viewer/#decisions-by-an-agent">Decisions by an agent →</a>
   </div>
   </section>
 
@@ -174,9 +166,8 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     more={{ href: '/guides/review-a-pull-request/', label: 'Review a pull request' }}
   >
     <p>
-      <code>dffy pr</code> opens a GitHub pull request with its threads and CI, and <kbd>P</kbd> posts your review.
-      When you come back, <kbd>:</kbd> counts the commits and lines that came since, and which of your comments were
-      resolved, got a reply, or had their code changed.
+      <code>dffy pr</code> opens a GitHub pull request with its threads and CI. When you come back, <kbd>:</kbd> says
+      what's new and what became of your comments.
     </p>
     <Terminal slot="mock" scene="pr" title="dffy pr 42" start={stands} />
   </Band>
@@ -238,7 +229,7 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
           ))
         }
       </ul>
-      <Terminal scene="renderers" title="dffy main...feature/sliding-window" />
+      <Terminal scene="renderers" title="dffy main...feature/sliding-window" start={rendered} />
       <p class="own">
         Write your own: a <a href="/docs/plugin-protocols/#the-renderer-protocol-version-1">renderer</a> draws a file type, a <a href="/docs/plugin-protocols/#the-review-protocol-version-1">review plugin</a> brings another code host, an <a href="/docs/plugins/#the-agents-and-their-recipes">agent recipe</a> runs another agent.
       </p>
@@ -733,17 +724,7 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     margin-top: 24px;
     font-weight: 550;
   }
-  .others {
-    padding-block: 56px;
-  }
-  .others h2 {
-    margin: 0 0 18px;
-    font-size: 20px;
-    font-weight: 650;
-    line-height: 1.1;
-    letter-spacing: -0.025em;
-  }
-  .others ul,
+  .agents,
   .cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
@@ -752,7 +733,11 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     padding: 0;
     list-style: none;
   }
-  .others a {
+  /* All five in a row on a wide page. */
+  .agents {
+    grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  }
+  .agents a {
     display: flex;
     gap: 14px;
     align-items: flex-start;
@@ -766,13 +751,13 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     line-height: 1.5;
     transition: border-color 0.2s, transform 0.2s var(--ease);
   }
-  .others a:hover,
+  .agents a:hover,
   .cards a:hover {
     border-color: var(--line-strong);
     text-decoration: none;
     transform: translateY(-2px);
   }
-  .others strong {
+  .agents strong {
     display: block;
     color: var(--text);
     font-weight: 600;

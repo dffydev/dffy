@@ -360,7 +360,7 @@ A comment on a [decision](#decisions-by-an-agent) or a [problem](#checking-a-cha
 
 #### Your open comments
 
-While a comment of yours isn't resolved, the change is `YOUR CALL` and not `READY`, and the page says how many there are. A reply or a change to the code doesn't settle one, since neither says that what you asked for was done. You can still approve. No comment makes it `HOLD`, and those of others don't count.
+While a comment of yours isn't resolved, the change isn't `READY`. With nothing else left, it's `YOUR CALL`, and the page says how many there are. A reply or a change to the code doesn't settle one, since neither says that what you asked for was done. You can still approve. No comment makes it `HOLD`, and those of others don't count.
 
 A piece of a change that's read in pieces counts the comments on its own files. While one of yours outside it isn't resolved, it's `YOUR CALL` too.
 

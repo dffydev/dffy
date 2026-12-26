@@ -33,8 +33,6 @@ To have it explained, press <kbd>R</kbd> there. Your agent reads the change, wri
 
 To have it checked, press <kbd>C</kbd>. Your agent looks for problems, without you checking the pull request out. What it finds stays on your machine, until <kbd>A</kbd> on a problem's thread makes it yours to post.
 
-<Terminal scene="pr" title="dffy pr 42" steps="under" />
-
 ## Write your review
 
 <kbd>c</kbd> comments on a line, and replying in a thread works the same. Your comments are drafts until you post them, so write as many as you like.
@@ -47,4 +45,6 @@ To have it checked, press <kbd>C</kbd>. Your agent looks for problems, without y
 
 <kbd>p</kbd> fetches new pushes, and <kbd>R</kbd> shows only what changed since your last review.
 
-<kbd>:</kbd> [says where the review stands](/docs/viewer/#where-a-review-stands): the commits and lines that came since, and which of your comments were resolved, answered, or had their code changed. While one of yours isn't resolved, it's `YOUR CALL` and not `READY`.
+<kbd>:</kbd> [says where the review stands](/docs/viewer/#where-a-review-stands): the commits and lines that came since, and which of your comments were resolved, answered, or had their code changed. While one of yours isn't resolved, it isn't `READY`. With nothing else left, it's `YOUR CALL`.
+
+<Terminal scene="pr" title="dffy pr 42" steps="under" start={4} />

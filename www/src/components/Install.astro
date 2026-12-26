@@ -128,7 +128,8 @@ const methods: { label: string; icon?: Vendor; command: string }[] = [
     padding: 8px 0;
     border: 0;
     background: none;
-    font-size: 14px;
+    /* Small enough on a phone that the Homebrew command shows whole. */
+    font-size: min(14px, 3vw);
     white-space: nowrap;
     scrollbar-width: none;
   }

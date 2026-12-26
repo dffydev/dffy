@@ -82,6 +82,11 @@ const nav = [
             nav.map((item) => (
               <a href={item.href} aria-current={path.startsWith(item.href) ? 'page' : undefined}>
                 {item.label}
+                {item.href === '/changelog/' && (
+                  <span class="new" data-version={latest.version} data-date={latest.date} title={`${latest.version} is out`} hidden>
+                    <span class="sr-only">, {latest.version} is out</span>
+                  </span>
+                )}
               </a>
             ))
           }
@@ -123,6 +128,13 @@ const nav = [
     // Defined in the head, where it also runs before the first paint.
     function applyTheme(theme: string | null): void;
   }
+
+  // The dot on Changelog: for two weeks after a release, until the visitor opens the changelog.
+  const dot = document.querySelector<HTMLElement>('.mast .new')!;
+  const { version, date } = dot.dataset;
+  if (location.pathname.startsWith('/changelog')) localStorage.setItem('changelog', version!);
+  const recent = Date.now() - Date.parse(date!) < 14 * 24 * 60 * 60 * 1000;
+  dot.hidden = !recent || localStorage.getItem('changelog') === version;
 
   const button = document.querySelector<HTMLButtonElement>('button.theme')!;
   const other = () => (document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
@@ -215,6 +227,7 @@ const nav = [
     margin-left: auto;
   }
   nav[aria-label='Site'] a {
+    position: relative;
     display: inline-flex;
     align-items: center;
     min-height: 36px;
@@ -232,6 +245,19 @@ const nav = [
   nav[aria-label='Site'] a[aria-current='page'] {
     background: var(--bg-raised);
     box-shadow: inset 0 0 0 1px var(--line);
+  }
+  /* In the link's padding, so the links stay where they are when it shows. */
+  .new {
+    position: absolute;
+    top: 8px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--added-fill);
+  }
+  .new[hidden] {
+    display: none;
   }
   /* Both icons share one cell, and the scheme colors in the one for the theme
      a press switches to. */

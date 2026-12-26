@@ -97,15 +97,9 @@ THREADS = [
 
 CHECKS = [
     {"name": "build", "state": "passed", "required": True, "url": URL + "/checks?check_run_id=1"},
-    {
-        "name": "test",
-        "state": "failed",
-        "required": True,
-        "reason": "TestSlidingWindowCountsTheOneBefore failed",
-        "url": URL + "/checks?check_run_id=2",
-    },
+    {"name": "test", "state": "passed", "required": True, "url": URL + "/checks?check_run_id=2"},
     {"name": "lint", "state": "passed", "url": URL + "/checks?check_run_id=3"},
-    {"name": "e2e", "state": "running", "url": URL + "/checks?check_run_id=4"},
+    {"name": "e2e", "state": "passed", "url": URL + "/checks?check_run_id=4"},
 ]
 
 out_lock = threading.Lock()
@@ -204,7 +198,7 @@ def checks(review: object) -> None:
         return
     merge = {
         "can": False,
-        "why": ["a required check failed", {"words": "it needs an approving review", "waits": "review"}],
+        "why": [{"words": "it needs an approving review", "waits": "review"}],
     }
     notify("checks/changed", {"id": PR, "head": rev("HEAD"), "checks": CHECKS, "merge": merge})
 

@@ -1256,8 +1256,6 @@ fn at_none_left_it_says_whats_next() {
     f.has(" YOUR CALL ");
     f.has("Nothing left to decide");
     f.has("dffy can't say that it's ready: no CI ran on this");
-    f.has("open a terminal here to commit it");
-    assert_eq!(press(&mut f.app, Key::Enter), Some(Action::OpenTerminal));
 
     f.keys("jjjufx");
     f.press(Key::Enter);
@@ -1282,6 +1280,51 @@ fn at_none_left_it_says_whats_next() {
         "{:?}",
         handoff.what
     );
+}
+
+/// With nothing left on your own changes, `enter` commits what's staged: in a
+/// tab that runs git, or where the terminal can only open a shell, in that.
+/// With nothing staged it has nothing to commit, and says how to stage.
+#[test]
+fn at_none_left_what_is_staged_is_committed() {
+    let mut f = Fixture::judged();
+    f.keys("jaaa");
+    let stages = "nothing here is staged: A in the diff stages";
+    // It goes on, on the next row.
+    f.has("no CI ran on this. So far nothing");
+    f.has("here is staged: A in the diff stages.");
+    f.lacks("commit what's staged");
+    f.lacks("open a terminal here");
+    f.press(Key::Enter);
+    let status = f.status();
+    assert!(status.contains(stages), "{status}");
+
+    git(f.dir.path(), &["add", "src/main.rs"]);
+    let update = f.set_rescanned();
+    f.app.event(Event::Refreshed(update));
+    f.settle();
+    f.lacks("So far nothing");
+    f.has("Nothing left to decide: open a terminal here");
+    assert_eq!(press(&mut f.app, Key::Enter), Some(Action::OpenTerminal));
+
+    f.app.set_tab_runs(true);
+    f.settle();
+    f.has("Nothing left to decide: commit what's staged in a new tab");
+    assert_eq!(press(&mut f.app, Key::Enter), Some(Action::Commit));
+}
+
+/// What changed since the agent read it is read again before it's committed.
+#[test]
+fn at_none_left_what_changed_since_is_read_first() {
+    let mut f = Fixture::judged();
+    f.keys("jaaa");
+    git(f.dir.path(), &["add", "-A"]);
+    f.edit("tests/api.rs", "fn api() { 2; }\n");
+    f.has("1 file changed since");
+    f.has("Nothing left to decide: have an agent read it again");
+    f.press(Key::Enter);
+    let status = f.status();
+    assert!(status.contains("enter sends"), "{status}");
 }
 
 /// A fix says where it goes and that `S` sends it now, the end going first

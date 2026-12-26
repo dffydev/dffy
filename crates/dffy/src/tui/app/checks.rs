@@ -23,7 +23,7 @@ use crate::plugin::agent::{self, Heard, Place, Said};
 use crate::render::escape;
 use crate::review::finding::Check;
 use crate::review::groups::Subject;
-use crate::review::groups::decisions::{Kind, State as Decided};
+use crate::review::groups::decisions::{Kind, Next, State as Decided};
 use crate::review::groups::findings::checks::{
     Checked, Checking, EVERYTHING, From, Part, Ran, Taken, Wanted, choices,
 };
@@ -211,6 +211,28 @@ impl App {
             changed.collect::<HashSet<_>>().len(),
             unread.collect::<HashSet<_>>().len(),
         ]
+    }
+
+    /// What's next for a change that isn't committed, `since` files of which
+    /// changed since an agent read it: to have those read as they are now,
+    /// which a check for everything does too, then to stage and commit.
+    pub(super) fn commits_next(&self, since: Option<usize>) -> Next {
+        if self.is_checking() {
+            return Next::Nothing;
+        }
+        let checked = self.checked();
+        let [changed, unread] = checked.map_or([0, 0], |checked| self.unchecked(checked));
+        if changed + unread > 0 && (self.agent_found || self.listeners.any) {
+            return Next::CheckAgain { rest: unread > 0 };
+        }
+        let whole = checked.is_some_and(|checked| checked.whole(EVERYTHING).is_some());
+        if !whole && since.is_some_and(|files| files > 0) && self.can_read() {
+            Next::ReadAgain
+        } else if self.any_staged() {
+            Next::Commit
+        } else {
+            Next::Stage
+        }
     }
 
     /// Input while the list is open.

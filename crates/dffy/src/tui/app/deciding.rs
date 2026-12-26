@@ -567,6 +567,9 @@ impl App {
         let listed = decisions::threads(&sheet.decisions, self.comments.as_ref());
         let deciding = overview.map_or_else(Vec::new, |overview| overview.deciding.clone());
         decide_in(&mut sheet, &deciding);
+        if sheet.next == Next::Commit {
+            sheet.next = self.commits_next(sheet.since);
+        }
         self.in_order(&mut sheet);
         let nothing_left = sheet.left == 0 && deciding.is_empty();
         let done = nothing_left && is_read(&sheet) && !self.is_reading();
@@ -608,10 +611,7 @@ impl App {
                 })
                 .collect(),
             why: match &sheet.headline {
-                Headline::YourCall(why) if done => {
-                    let why = escape(why.as_bytes());
-                    Some(format!("dffy can't say that it's ready: {why}."))
-                }
+                Headline::YourCall(why) if done => Some(self.why_your_call(why, &sheet.next)),
                 // Nothing more to do here is said too.
                 _ if all_read && !next && !self.is_reading() && !is_read(&sheet) => {
                     Some("You read all of it. There's nothing more to do here.".to_owned())
@@ -648,6 +648,20 @@ impl App {
             ..what
         };
         (sheet, said)
+    }
+
+    /// Why it's for the user to say whether the change goes in, `why` dffy
+    /// can't, and what they have to do first where no key does what's `next`.
+    fn why_your_call(&self, why: &str, next: &Next) -> String {
+        let why = escape(why.as_bytes());
+        // While other pieces aren't ready, what's next is those.
+        let others = self.pieces_left().is_some_and(|left| left > 0);
+        let stage = if *next == Next::Stage && !others {
+            format!(" So far {}.", self.none_staged())
+        } else {
+            String::new()
+        };
+        format!("dffy can't say that it's ready: {why}.{stage}")
     }
 
     /// What's over what was asked for, and whose words say that it was:
@@ -2161,8 +2175,15 @@ impl App {
                     n => format!("post your {}", plural(n, "question")),
                 }
             }
-            Next::Commit => "open a terminal here to commit it".to_owned(),
-            Next::Nothing => return Vec::new(),
+            Next::CheckAgain { rest: false } => "check what changed".to_owned(),
+            Next::CheckAgain { rest: true } => "check the rest".to_owned(),
+            Next::ReadAgain => {
+                let agent = escape(self.agent_name().as_bytes());
+                format!("have {agent} read it again")
+            }
+            Next::Commit if self.tab_runs => "commit what's staged in a new tab".to_owned(),
+            Next::Commit => "open a terminal here".to_owned(),
+            Next::Stage | Next::Nothing => return Vec::new(),
         };
         vec![step("enter", says)]
     }
@@ -2198,6 +2219,19 @@ impl App {
                 }
                 action
             }
+            Next::CheckAgain { .. } => {
+                self.check_change();
+                None
+            }
+            Next::ReadAgain => {
+                self.read_change();
+                None
+            }
+            Next::Stage => {
+                self.message(self.none_staged());
+                None
+            }
+            Next::Commit if self.tab_runs => Some(Action::Commit),
             Next::Commit => Some(Action::OpenTerminal),
         }
     }

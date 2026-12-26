@@ -471,7 +471,16 @@ With no decision selected, as at the top of the page, `f` has all that's left fi
 
 On a page with [a walkthrough](#a-walkthrough), a part with something to decide in its changes says so after its title, as `1 to decide, 2 problems`, or as `3 issues` where there's less room, until you settle them. `NOT COVERED` does too. A decision that's about two parts is counted in both. Select the part to see its decisions beside the list. `l` goes to them, and so does a click. With a decision selected, its part is marked with `▹`.
 
-When nothing is left, `enter` at the top of the page does what's next: it sends what's to fix to [a session that listens or your agent](#sending-to-a-running-session), posts your questions, or opens the dialog that posts a review.
+When nothing is left, `enter` at the top of the page does what's next: it sends what's to fix to [a session that listens or your agent](#sending-to-a-running-session), posts your questions, or opens the dialog that posts a review. On your own uncommitted changes it's the first of these that applies:
+
+| When | `enter` |
+|---|---|
+| Files changed since [a check](#checking-a-change), or it didn't read some | Opens the list of what to check, as `C` does |
+| Files changed since an agent read the change, and no check for `everything` covers them | Asks to have the change read again, as `R` does |
+| Something is staged | Runs `git commit -v` in a new tab of your terminal, which leaves you in your shell there. Where the terminal can't start a program in a tab, it [opens one](#opening-a-terminal) with only your shell |
+| Nothing is staged | Commits nothing, and says which key [stages](#staging) in the diff |
+
+dffy stages nothing by itself. While a check runs, `enter` does none of these.
 
 `x` stops a run and keeps what it found until then. Leaving the page lets it go on. Quitting stops it too, so dffy asks for a second `q`.
 

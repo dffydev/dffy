@@ -5500,6 +5500,7 @@ fn repo_to_read() -> tempfile::TempDir {
 #[test]
 fn a_change_is_explained_by_claude() {
     let repo = repo_to_read();
+    git(repo.path(), &["add", "-A"]);
     let agents = Agents::new();
     agents.answer(
         r#"{"summary":"A sum that overflows now says so.","decisions":[]}
@@ -5521,7 +5522,7 @@ fn a_change_is_explained_by_claude() {
             && t.contains(" enter  reads it")
     });
     // It opens the part that's selected, and commits nothing.
-    let next = " enter  open a terminal here to commit it";
+    let next = " enter  open a terminal here";
     assert!(!term.contains(next));
     term.send("k");
     term.wait_for("what's next", |t| t.contains(next));
@@ -5557,6 +5558,46 @@ fn a_change_is_explained_by_claude() {
     term.send("qq");
     assert!(term.wait_exit().success());
     assert_eq!(agents.read("stdin"), "", "asked nothing");
+}
+
+/// Once nothing is left to decide on staged changes, `enter` has the terminal
+/// open a tab at the working tree's root that commits them.
+#[test]
+fn enter_commits_what_is_staged_in_a_new_tab() {
+    let repo = repo_to_read();
+    git(repo.path(), &["add", "-A"]);
+    let agents = Agents::new();
+    agents.answer(r#"{"summary":"It says so.","decisions":[]}"#, false);
+    // It writes its arguments down, as the stub does whatever its name.
+    let (claude, tmux) = (agents.bin.path().join("claude"), "tmux");
+    std::fs::copy(claude, agents.bin.path().join(tmux)).expect("copy");
+    let path = format!("{}:{TOOLS}", agents.bin.path().display());
+    let stub = agents.stub.path().to_str().expect("utf-8 path");
+    let env = [("PATH", &*path), ("STUB", stub), ("TERM_PROGRAM", tmux)];
+    let mut term = Term::spawn(repo.path(), 120, 40, &env);
+    term.wait_for("the diffs", |t| t.contains("More."));
+    agents.read_change(&mut term);
+    term.wait_for("what's next", |t| {
+        t.contains(" enter  commit what's staged in a new tab")
+    });
+    term.send("\r");
+    term.wait_for("the tab", |t| {
+        t.status().contains("started git commit in a tmux window")
+    });
+    let root = repo.path().canonicalize().expect("there");
+    let args = agents.read("args");
+    let args: Vec<&str> = args.lines().collect();
+    let [new, at, dir, shell, script, commits] = args[..] else {
+        panic!("{args:?}");
+    };
+    assert_eq!(
+        [new, at, shell, script],
+        ["new-window", "-c", "/bin/sh", "-c"]
+    );
+    assert_eq!(Path::new(dir).canonicalize().expect("there"), root);
+    assert!(commits.starts_with("git commit -v;"), "{commits}");
+    term.send("qq");
+    assert!(term.wait_exit().success());
 }
 
 /// With a `dffy-agent` that can't be started, `R` asks all the same, and the
@@ -5821,7 +5862,7 @@ fn a_large_change_is_read_in_pieces() {
     term.wait_for("none left", |t| {
         t.contains("API  ✓ Every caller") && t.contains("back to the pieces, 1 other not ready")
     });
-    assert!(!term.contains("commit it"), "the change isn't ready");
+    assert!(!term.contains("is staged"), "the change isn't ready");
     term.send("\r");
     term.wait_for("the list", |t| {
         t.contains("1  core      17,000 lines   YOUR CALL")

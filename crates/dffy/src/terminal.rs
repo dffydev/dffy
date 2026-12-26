@@ -1,6 +1,6 @@
 //! Which terminal dffy runs in, and the program that opens a new tab in it
 //! at a directory, for the viewer's `open_terminal`, or one running a
-//! program, for `fix_with_agent`'s coding agent. Read from the
+//! program, for `fix_with_agent`'s coding agent or a commit. Read from the
 //! environment alone, with nothing run to ask: the innermost terminal is
 //! the one whose tab opens, as a multiplexer's variables sit beside those
 //! of the terminal it runs in, which leak through.
@@ -215,6 +215,20 @@ pub(crate) fn opener(
             "an Alacritty window",
         ),
     })
+}
+
+/// What a tab runs to commit what's staged: git, in the user's editor with
+/// the diff under the message, then their shell. A tab that closed with git
+/// would take along what a hook that failed said.
+pub(crate) fn commit_command() -> [OsString; 3] {
+    let script = r#"git commit -v; exec "${SHELL:-/bin/sh}""#;
+    ["/bin/sh", "-c", script].map(OsString::from)
+}
+
+/// Whether a new tab of the terminal `env` names can start a program, and
+/// not only a shell.
+pub(crate) fn runs_in_tab(env: impl Fn(&str) -> Option<OsString>, macos: bool) -> bool {
+    opener(env, macos, Path::new("/"), &commit_command()).is_ok()
 }
 
 /// Rex's CLI: the `rex` in `REX_BIN_DIR`, else on PATH. Rex puts its
@@ -494,6 +508,26 @@ mod tests {
             let why = run(vars, false).expect_err("no command there");
             assert!(why.contains("can't start a program"), "{vars:?}: {why}");
         }
+    }
+
+    /// The tab that commits stays once git exits, so what a hook that failed
+    /// said can be read, and its one script has nothing of the user's in it.
+    #[test]
+    fn a_commit_leaves_a_shell_in_its_tab() {
+        let command = commit_command();
+        let words: Vec<&str> = (command.iter()).filter_map(|word| word.to_str()).collect();
+        let script = r#"git commit -v; exec "${SHELL:-/bin/sh}""#;
+        assert_eq!(words, ["/bin/sh", "-c", script]);
+        let in_tab = |vars: &[(&str, &str)]| {
+            let env = |name: &str| {
+                let found = vars.iter().find(|(of, _)| *of == name);
+                found.map(|(_, value)| OsString::from(value))
+            };
+            runs_in_tab(env, false)
+        };
+        assert!(in_tab(&[("REX_BLOCK", "block:b1")]));
+        assert!(!in_tab(&[("TERM_PROGRAM", "Apple_Terminal")]));
+        assert!(!in_tab(&[]));
     }
 
     /// The innermost terminal opens the tab, whichever outer one's

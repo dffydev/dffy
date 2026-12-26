@@ -218,6 +218,38 @@ fn a_part_checked_leaves_what_changed_since() {
     f.has("enter  checks 1 changed file for everything: ");
 }
 
+/// At none left, `enter` checks what changed since the last check, as `C`
+/// does, and offers nothing to commit until that's done. Once everything is
+/// checked as it is, what changed since the read before it needs no other.
+#[test]
+fn at_none_left_what_changed_since_is_checked_first() {
+    let mut f = Fixture::to_check();
+    let id = f.ask();
+    f.answered(id, r#"{"summary":"Flags.","decisions":[]}"#);
+    f.keys("gC");
+    f.press(Key::Enter);
+    let (id, _) = f.one_ask();
+    f.answered(id, r#"{"findings":[]}"#);
+    git(f.dir.path(), &["add", "src/main.rs"]);
+    let update = f.set_rescanned();
+    f.app.event(Event::Refreshed(update));
+    f.edit("src/main.rs", "mod flags;\n\nfn main() { 1; }\n");
+    f.keys("g");
+    f.has("Nothing left to decide: check what changed");
+    f.press(Key::Enter);
+    f.has("enter  checks 1 changed file for everything: ");
+    // A press held on from the page starts no run.
+    f.press(Key::Enter);
+    assert_eq!(f.asks(), []);
+    f.app.enters.age(Duration::from_secs(2));
+    f.press(Key::Enter);
+    let (id, _) = f.one_ask();
+    f.lacks("Nothing left to decide: ");
+    f.answered(id, r#"{"findings":[]}"#);
+    f.has("1 file changed since");
+    f.has("Nothing left to decide: open a terminal here");
+}
+
 /// Checked again after an edit, what was still to do of what was asked for
 /// goes along, to a reader here and to a session, whose command names the
 /// files it's of: it adds to the check before.

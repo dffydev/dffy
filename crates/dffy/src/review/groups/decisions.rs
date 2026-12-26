@@ -364,6 +364,16 @@ pub(crate) enum Next {
     SendFixes(Vec<String>),
     /// Post the review, with the questions to its author if there are any.
     PostReview,
+    /// Have what changed since the last check checked, or with `rest` what
+    /// that didn't read too.
+    CheckAgain { rest: bool },
+    /// Have an agent read the change as it is now.
+    ReadAgain,
+    /// Stage something: nothing shown is, so there's nothing to commit.
+    Stage,
+    /// Commit what's staged. [`sheet`] says it of any change that isn't
+    /// committed, as what's staged and what a check read is the viewer's to
+    /// know, which has one of the three before it come first.
     Commit,
     /// The change is in already, or isn't the user's to put in.
     Nothing,

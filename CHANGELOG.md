@@ -8,6 +8,10 @@ Plugins and features marked experimental can still change between releases.
 
 - On github.com, dffy says that the PR shown has new commits or comments, and how its checks went, as soon as GitHub tells of it, for accounts in GitHub's preview of event streams with gh 2.105 or later. `dffy doctor --verbose` says whether yours is. See [review-github.md](docs/review-github.md#watching).
 
+### Changed
+
+- With nothing left to decide on your own changes, `enter` on the overview runs `git commit -v` in a new terminal tab when something is staged, and says how to stage when nothing is. When files changed since an agent read or checked them, it has those read or checked first. See [viewer.md](docs/viewer.md#decisions-by-an-agent).
+
 ## 0.13.0 (2026-12-26)
 
 ### Added

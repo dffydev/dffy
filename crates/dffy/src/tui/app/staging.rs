@@ -47,6 +47,23 @@ impl App {
         }
     }
 
+    /// Whether any of the uncommitted changes shown is staged.
+    pub(super) fn any_staged(&self) -> bool {
+        self.uncommitted_shown().is_some_and(|which| {
+            let mut files = self.doc.document.files().iter();
+            files.any(|entry| {
+                !entry.is_commit() && Self::staging_of(which, entry.change()) != Staging::Unstaged
+            })
+        })
+    }
+
+    /// That none is, and the key that stages in the diff.
+    pub(super) fn none_staged(&self) -> String {
+        let key = self.key_for(false, Act::Stage);
+        let key = key.map_or_else(String::new, |key| format!(": {key} in the diff stages"));
+        format!("nothing here is staged{key}")
+    }
+
     /// Why none of the diff shown can be staged.
     fn no_staging(&self) -> String {
         if self.since_checkpoint.is_none() {

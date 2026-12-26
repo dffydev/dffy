@@ -181,6 +181,8 @@ pub(crate) enum Action {
     /// Open a tab in the user's terminal at the working tree's root; what
     /// came of it arrives as [`Event::Terminal`].
     OpenTerminal,
+    /// The same, the tab committing what's staged.
+    Commit,
     /// Take a checkpoint of the working tree; it arrives as
     /// [`Event::Checkpointed`].
     TakeCheckpoint,
@@ -821,6 +823,9 @@ pub(crate) struct App {
     /// each ask until it is.
     agent_found: bool,
     find_agent: fn() -> bool,
+    /// A new tab of the user's terminal can start a program, and not only a
+    /// shell.
+    tab_runs: bool,
     /// The file the cursor was in when a conflicted file's keys were last
     /// said, so arriving in one says them once.
     conflicts_said: Option<usize>,
@@ -1151,6 +1156,7 @@ impl App {
             just_saved: None,
             agent_found: false,
             find_agent: || plugin::agent::find().is_some(),
+            tab_runs: false,
             conflicts_said: None,
             quit_armed: None,
             leaving: false,
@@ -1262,6 +1268,11 @@ impl App {
     /// The diff is of uncommitted changes, as `which` shows them.
     pub(crate) fn set_uncommitted(&mut self, which: Option<Uncommitted>) {
         self.uncommitted = which;
+    }
+
+    /// Whether a new tab of the user's terminal can start a program.
+    pub(crate) fn set_tab_runs(&mut self, runs: bool) {
+        self.tab_runs = runs;
     }
 
     pub(crate) fn set_repository(&mut self, name: Option<String>) {

@@ -629,6 +629,11 @@ pub(crate) fn run(
     app.set_review_plugin(review_name.clone());
     app.set_selected(selected, ctx.config.default_diff);
     app.set_uncommitted(uncommitted);
+    let macos = cfg!(target_os = "macos");
+    app.set_tab_runs(crate::terminal::runs_in_tab(
+        |name| std::env::var_os(name),
+        macos,
+    ));
     if let Some((description, whole, _)) = back {
         app.start_since_checkpoint(whole, description);
     }
@@ -1537,7 +1542,11 @@ impl Session<'_> {
                         Some(Action::Compose(text)) => self.compose(app, &text)?,
                         Some(Action::EditAsked(text)) => self.edit_asked(app, &text)?,
                         Some(Action::Browse(url)) => browse(app, &url),
-                        Some(Action::OpenTerminal) => self.open_terminal(app),
+                        Some(Action::OpenTerminal) => self.open_terminal(app, None),
+                        Some(Action::Commit) => {
+                            let git = ("git commit", &crate::terminal::commit_command()[..]);
+                            self.open_terminal(app, Some(git));
+                        }
                         Some(Action::TakeCheckpoint) => self.take_checkpoint(),
                         Some(Action::Review { id, request }) => self.request(id, &request),
                         Some(Action::Retarget {
@@ -1788,18 +1797,21 @@ impl Session<'_> {
         }
     }
 
-    /// Opens a tab in the user's terminal at the working tree's root, on a
-    /// thread of its own: a script driving the terminal can wait on macOS's
-    /// prompt to let it. What came of it arrives as [`Event::Terminal`].
-    fn open_terminal(&self, app: &mut App) {
+    /// Opens a tab in the user's terminal at the working tree's root, with
+    /// their shell or what `runs` names and is, on a thread of its own: a
+    /// script driving the terminal can wait on macOS's prompt to let it. What
+    /// came of it arrives as [`Event::Terminal`].
+    fn open_terminal(&self, app: &mut App, runs: Option<(&'static str, &[OsString])>) {
         let Some(root) = self.files.as_ref().and_then(Repo::workdir) else {
             app.message("there's no working tree to open a terminal in");
             return;
         };
         let dir = std::path::absolute(root).unwrap_or_else(|_| root.to_owned());
         let macos = cfg!(target_os = "macos");
-        let opener = match crate::terminal::opener(|name| std::env::var_os(name), macos, &dir, &[])
-        {
+        let (name, command) = runs.unzip();
+        let command = command.unwrap_or_default();
+        let env = |name: &str| std::env::var_os(name);
+        let opener = match crate::terminal::opener(env, macos, &dir, command) {
             Ok(opener) => opener,
             Err(why) => {
                 let outcome = Event::Terminal {
@@ -1829,7 +1841,10 @@ impl Session<'_> {
                     .process_group(0)
                     .status();
                 let outcome = match status {
-                    Ok(status) if status.success() => Ok(format!("opened {}", opener.opens)),
+                    Ok(status) if status.success() => Ok(match name {
+                        Some(name) => format!("started {name} in {}", opener.opens),
+                        None => format!("opened {}", opener.opens),
+                    }),
                     Ok(status) => Err(format!("{program} failed ({status})")),
                     Err(e) => Err(format!("couldn't run {program}: {e}")),
                 };

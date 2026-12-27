@@ -107,10 +107,10 @@ Opening Linux v6.0..v6.1 (13,168 changed files, a 48MB patch), time until the fi
 
 | | `dffy` | `lumen` 2.32.0 | `hunk` 0.25.0 |
 |---|--:|--:|--:|
-| The v6.0..v6.1 range | 8.1ms | 12.5s | 18.1s |
-| The working tree (5 files changed) | 77ms | 1.11s | 733ms |
-| As a pager, `git diff v6.0 v6.1 \| …` | 210ms | n/a | 15.2s |
-| Memory, opening the range | 99MB | 676MB | 4.39GB |
+| The v6.0..v6.1 range | 6.4ms | 12.9s | 19.6s |
+| The working tree (5 files changed) | 57ms | 1.19s | 837ms |
+| As a pager, `git diff v6.0 v6.1 \| …` | 199ms | n/a | 15.9s |
+| Memory, opening the range | 99MB | 676MB | 4.08GB |
 
 [benchmarks.md](docs/benchmarks.md) has the method and a [feature comparison](docs/benchmarks.md#feature-comparison) with `hunk`, `lumen`, `difftastic`, `delta` and `diff-so-fancy`.
 

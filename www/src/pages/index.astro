@@ -9,6 +9,7 @@ import RexDemo from '../components/RexDemo.astro';
 import Terminal from '../components/Terminal.astro';
 import Themes from '../components/Themes.astro';
 import Base from '../layouts/Base.astro';
+import { releases } from '../lib/changelog';
 import { vendors, type Vendor } from '../lib/vendors';
 // Inline, so its layers can move: the badger digs itself out of the earth, throwing up + and -,
 // and watches the pointer until it falls asleep.
@@ -34,6 +35,14 @@ const problem = 2;
 const decision = 3;
 const stands = 4;
 const rendered = 1;
+
+const cloudOff = 'M3 3l18 18M9 5.6A6.5 6.5 0 0 1 17.7 10 4.3 4.3 0 0 1 20.6 16.6M16.5 18H7.5a4.8 4.8 0 0 1-1.2-9.4';
+const loggedIn = 'M10 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM3 20.5a7 7 0 0 1 10.6-6M14.5 18.5l2.3 2.3 4.4-4.6';
+const resolved = 'M5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H11l-5 3.8V17h-.5A1.5 1.5 0 0 1 4 15.5v-10A1.5 1.5 0 0 1 5.5 4ZM8.6 10.6l2.4 2.3 4.4-4.6';
+
+const shipped = releases();
+const day = (date: string) =>
+  new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 const agents: { icon: Vendor; how: string; href: string }[] = [
   { icon: 'claude', how: 'With the plugin, your open session answers.', href: '/docs/agents/#claude-code' },
@@ -75,33 +84,6 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
       </div>
     </div>
   </section>
-
-  <Band
-    id="agents"
-    kicker="Works with your agent"
-    title="Comment on a line. Your agent answers in the thread."
-    setup={['dffy agents setup']}
-    more={{ href: '/guides/review-your-agents-turn/', label: "Review your agent's turn" }}
-  >
-    <p>
-      <kbd>c</kbd> comments on a line, <kbd>h</kbd> sends your comments. Your agent makes the changes and replies.
-    </p>
-    <ul slot="mock" class="agents">
-      {
-        agents.map((a) => (
-          <li>
-            <a href={a.href}>
-              <Icon name={a.icon} size={28} />
-              <span>
-                <strong>{vendors[a.icon].label}</strong>
-                {a.how}
-              </span>
-            </a>
-          </li>
-        ))
-      }
-    </ul>
-  </Band>
 
   <section class="panel reveal" aria-labelledby="walkthrough-title">
   <div class="viewer page">
@@ -159,6 +141,77 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
   </section>
 
   <Band
+    id="agents"
+    kicker="Works with your agent"
+    title="Comment on a line. Your agent answers in the thread."
+    setup={['dffy agents setup']}
+    more={{ href: '/guides/review-your-agents-turn/', label: "Review your agent's turn" }}
+  >
+    <p>
+      <kbd>c</kbd> comments on a line, <kbd>h</kbd> sends your comments. Your agent makes the changes and replies.
+    </p>
+    <ul slot="mock" class="agents">
+      {
+        agents.map((a) => (
+          <li>
+            <a href={a.href}>
+              <Icon name={a.icon} size={28} />
+              <span>
+                <strong>{vendors[a.icon].label}</strong>
+                {a.how}
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </Band>
+
+  <Bench />
+
+  <section class="panel reveal" aria-labelledby="trust-title">
+    <div class="viewer page">
+      <p class="kicker">Before you install it</p>
+      <h2 id="trust-title">Open source, and it never phones home</h2>
+      <dl class="facts">
+        <div>
+          <dt>
+            <span class="pmark" aria-hidden="true"><Icon name="github" size={22} /></span>
+            Read the code
+          </dt>
+          <dd>
+            MIT licensed, <a href="https://github.com/dffydev/dffy">on GitHub</a>. <a href="/changelog/">{shipped.length} releases</a> since {day(shipped.at(-1)!.date)}, the last on {day(shipped[0].date)}.
+          </dd>
+        </div>
+        <div>
+          <dt>
+            <span class="pmark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={cloudOff} /></svg></span>
+            What goes online
+          </dt>
+          <dd>
+            Nothing from dffy itself. Only <a href="/docs/plugins/">plugins</a> do, such as the one for GitHub, and you
+            choose which ones run.
+          </dd>
+        </div>
+        <div>
+          <dt>
+            <span class="pmark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={loggedIn} /></svg></span>
+            No new account
+          </dt>
+          <dd>It works with the coding agent and the GitHub CLI you're already logged in to.</dd>
+        </div>
+        <div>
+          <dt>
+            <span class="pmark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={resolved} /></svg></span>
+            You have the last word
+          </dt>
+          <dd>Agents never resolve your threads or post to GitHub. That's up to you.</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <Band
     id="github"
     icon="github"
     kicker="Pull requests"
@@ -184,8 +237,6 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     <Terminal scene="reading" title="dffy main...feature/sliding-window" />
   </div>
   </section>
-
-  <Bench />
 
   <Band
     id="rex"
@@ -789,6 +840,14 @@ const plugins: { name: string; kind: string; icon?: Vendor; glyph?: string; text
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--link);
     font: 700 14px/1 var(--mono);
+  }
+  .pmark svg {
+    width: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .kind {
     color: var(--muted);

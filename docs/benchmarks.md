@@ -10,9 +10,9 @@ First screen is when the first changed line is on screen, in a 200×60 terminal.
 
 | Viewer | First screen | Settled | Memory |
 |---|---|---|---|
-| dffy | 8.1ms | 560ms | 99MB |
-| lumen | 12.5s | 12.5s | 676MB |
-| hunk | 18.1s | 18.1s | 4.39GB |
+| dffy | 6.4ms | 564ms | 99MB |
+| lumen | 12.9s | 12.9s | 676MB |
+| hunk | 19.6s | 19.6s | 4.08GB |
 
 ### The working tree
 
@@ -20,9 +20,9 @@ Five files changed, in a clone that tracks 97,371 files.
 
 | Viewer | First screen | Settled | Memory |
 |---|---|---|---|
-| dffy | 77ms | 171ms | 22MB |
-| lumen | 1.11s | still drawing 5s later | 40MB |
-| hunk | 733ms | 1.27s | 172MB |
+| dffy | 57ms | 165ms | 23MB |
+| lumen | 1.19s | still drawing 5s later | 39MB |
+| hunk | 837ms | 1.39s | 160MB |
 
 ### As a pager
 
@@ -30,8 +30,8 @@ The viewer reads `git diff v6.0 v6.1` on stdin. lumen isn't a pager.
 
 | Viewer | First screen | Settled | Memory |
 |---|---|---|---|
-| dffy | 210ms | 227ms | 2.1MB |
-| hunk | 15.2s | 15.2s | 4.19GB |
+| dffy | 199ms | 219ms | 2.4MB |
+| hunk | 15.9s | 15.9s | 4.32GB |
 
 Both wait for git's first byte, which comes after git's rename detection.
 
@@ -41,14 +41,14 @@ The pagers read what git writes for a terminal. Total is with output to `/dev/nu
 
 | Tool | First byte | Total | Memory |
 |---|---|---|---|
-| git diff | 208ms | 4.20s | 126MB |
-| dffy (pager) | 209ms | 4.40s | 3.1MB |
-| dffy, no highlighting | 6.4ms | 778ms | 46.5MB |
-| dffy | 7.2ms | 16.1s | 79.1MB |
-| delta, no highlighting | 202ms | 8.58s | 21.6MB |
-| delta | 191ms | 38.9s | 29.6MB |
-| diff-so-fancy | 211ms | 14.8s | 33.4MB |
-| difftastic (one run) | 245ms | 935s | 917MB |
+| git diff | 197ms | 4.24s | 126MB |
+| dffy (pager) | 190ms | 4.28s | 3.2MB |
+| dffy, no highlighting | 3.3ms | 725ms | 48.2MB |
+| dffy | 4.4ms | 15.9s | 79.9MB |
+| delta, no highlighting | 192ms | 8.73s | 21.6MB |
+| delta | 194ms | 39.9s | 29.6MB |
+| diff-so-fancy | 211ms | 15.5s | 33.4MB |
+| difftastic (one run) | 214ms | 890s | 916MB |
 
 dffy as a pager doesn't highlight code. dffy on the repository highlights every file it prints.
 
@@ -58,8 +58,8 @@ dffy as a pager doesn't highlight code. dffy on the repository highlights every 
 
 | Tool | First byte | Total | Memory |
 |---|---|---|---|
-| git diff --name-status | 197ms | 211ms | 19.0MB |
-| dffy --name-status | 2.4ms | 78.5ms | 19.3MB |
+| git diff --name-status | 206ms | 202ms | 19.0MB |
+| dffy --name-status | 2.8ms | 82.3ms | 19.5MB |
 
 Both lists are identical: 12,914 entries, 254 of them renames.
 
@@ -69,38 +69,38 @@ Both lists are identical: 12,914 entries, 254 of them renames.
 
 | Tool | First byte | Total | Memory |
 |---|---|---|---|
-| GNU diff | 5.7ms | 4.2ms | 1.7MB |
-| git diff --no-index | 9.5ms | 7.9ms | 2.6MB |
-| dffy | 52.5ms | 43.4ms | 13.5MB |
-| delta | 16.2ms | 55.1ms | 3.7MB |
-| diff-so-fancy | 31.3ms | 43.9ms | 4.5MB |
-| dffy --syntax | 66.9ms | 76.4ms | 34.4MB |
-| difftastic | 258ms | 264ms | 45.0MB |
+| GNU diff | 3.4ms | 3.0ms | 1.7MB |
+| git diff --no-index | 6.1ms | 6.5ms | 2.6MB |
+| dffy | 41.9ms | 46.6ms | 14.1MB |
+| delta | 14.8ms | 47.6ms | 3.8MB |
+| diff-so-fancy | 30.5ms | 39.1ms | 4.5MB |
+| dffy --syntax | 68.2ms | 61.4ms | 34.9MB |
+| difftastic | 249ms | 248ms | 45.2MB |
 
 ### One large file in the viewers
 
 | File | dffy | lumen | hunk |
 |---|---|---|---|
-| `kernel/sched/fair.c` | 21.0ms | 851ms | 427ms |
-| `rtw8852c_table.c`, 1,076KB | 49.2ms | 7.13s | n/a, "File too large to render automatically." |
+| `kernel/sched/fair.c` | 13.0ms | 880ms | 434ms |
+| `rtw8852c_table.c`, 1,076KB | 25.9ms | 7.41s | n/a, "File too large to render automatically." |
 
 ### Syntax-aware diffs of five large files
 
 | File | dffy --syntax | difftastic |
 |---|---|---|
-| `kernel/sched/fair.c` | 66.7ms | 272ms |
-| `kernel/exit.c` | 22.8ms | 66.3ms |
-| `mm/mmap.c` | 32.8ms | 121ms |
-| `mm/vmscan.c` | 42.3ms | 150ms |
-| `rtw8852c_table.c` | 327ms | 233ms |
+| `kernel/sched/fair.c` | 54.1ms | 241ms |
+| `kernel/exit.c` | 13.1ms | 57.0ms |
+| `mm/mmap.c` | 30.0ms | 108ms |
+| `mm/vmscan.c` | 40.3ms | 148ms |
+| `rtw8852c_table.c` | 323ms | 247ms |
 
 dffy gave a syntax diff for all five. difftastic fell back to a text diff for all five: four went over `DFT_PARSE_ERROR_LIMIT` and `rtw8852c_table.c` over `DFT_BYTE_LIMIT`.
 
 ## Setup
 
-- **Date:** one run of `cargo xtask compare`, started on 2026-11-17 at 01:56 UTC, on a release build.
+- **Date:** two runs of `cargo xtask compare` on 2026-12-27, on release builds: the other tools' rows from the one started at 03:10 UTC, dffy's from the one at 04:28 UTC.
 - **Machine:** a VM with 4 vCPUs of an AMD EPYC 9554P, 15.6GiB of RAM, Ubuntu 24.04.5 LTS, Linux 6.12.115, with nothing else running.
-- **Versions:** dffy 0.2.0 (commit `126c8cf`, built with rustc 1.100.0), `delta` 0.20.1, `difftastic` 0.72.0, `diff-so-fancy` 1.4.14 on Perl 5.38.2, `hunk` 0.25.0, `lumen` 2.32.0, git 2.43.0, GNU diffutils 3.10, hyperfine 2.0.0.
+- **Versions:** dffy 0.13.0 with the fix in commit `51d571f` (built with rustc 1.101.0), `delta` 0.20.1, `difftastic` 0.72.0, `diff-so-fancy` 1.4.14 on Perl 5.38.2, `hunk` 0.25.0, `lumen` 2.32.0, git 2.43.0, GNU diffutils 3.10, hyperfine 2.0.0.
 - **Runs:** 10 per measurement after a warmup run, 3 for commands over about ten seconds, and one for `difftastic` on the whole range.
 - **Memory:** the peak memory the program allocated itself. git's memory beside a pager, and pages of mapped files, aren't counted.
 - **Environment:** only `PATH`, an empty `HOME` and XDG directories, and git with no global or system config. Each tool runs with its defaults, on a warm page cache.

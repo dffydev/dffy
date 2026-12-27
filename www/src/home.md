@@ -2,7 +2,7 @@
 
 > dffy is a fast, open source git diff viewer for the terminal, built for reviewing the code your coding agent writes. It runs on Linux and macOS, x86_64 and arm64. The [source](https://github.com/dffydev/dffy) is MIT licensed.
 
-The viewer opens a Linux kernel release diff, 13,168 files and a 48MB patch, in 8.1ms ([benchmarks](docs/benchmarks.md)). It also works as git's pager, as the `git add -p` filter and as a difftool ([git integration](docs/git.md)).
+The viewer opens a Linux kernel release diff, 13,168 files and a 48MB patch, in 6.4ms ([benchmarks](docs/benchmarks.md)). It also works as git's pager, as the `git add -p` filter and as a difftool ([git integration](docs/git.md)).
 
 ## Install
 

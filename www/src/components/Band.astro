@@ -26,7 +26,7 @@ const setupHtml = setup
       {
         icon && (
           <a class="mark" href={vendors[icon].url} aria-label={vendors[icon].label}>
-            <Icon name={icon} size={40} />
+            <Icon name={icon} size={46} />
           </a>
         )
       }
@@ -58,11 +58,18 @@ const setupHtml = setup
     flex: none;
     width: 72px;
     height: 72px;
-    border: 1px solid var(--line-strong);
-    border-radius: 20px;
-    background: var(--bg-raised);
-    color: var(--text);
+    border-radius: 22%;
+    background: var(--text);
+    color: var(--bg);
     transition: transform 0.3s var(--ease);
+  }
+  /* An app icon is a tile already, so it fills the mark instead of sitting in it. */
+  .mark:has(:global(img)) {
+    background: none;
+  }
+  .mark :global(img) {
+    width: 100%;
+    height: 100%;
   }
   .mark:hover {
     transform: translateY(-2px) rotate(-3deg);

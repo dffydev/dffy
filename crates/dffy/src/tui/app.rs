@@ -1223,6 +1223,15 @@ impl App {
         self.enumerating
     }
 
+    /// The files on screen have their diffs, or the diff has no files.
+    pub(crate) fn shows_diffs(&self) -> bool {
+        let files = self.doc.document.files();
+        if files.is_empty() {
+            return !self.enumerating;
+        }
+        !(self.visible.clone()).any(|file| files.get(file).is_some_and(view::Entry::wants_diff))
+    }
+
     /// Starts at the first file under `path` once it arrives.
     pub(crate) fn focus(&mut self, path: BString) {
         self.focus = Some(path);
@@ -2049,7 +2058,11 @@ impl App {
             Event::Terminal { dir, opened } => return self.terminal_opened(&dir, opened),
             // The loop handles these: they need the terminal, or may start
             // the plugin's `detect`.
-            Event::Resize | Event::Interrupt | Event::Described(_) | Event::Handoff { .. } => {}
+            Event::Resize
+            | Event::Interrupt
+            | Event::ReviewPlugin(_)
+            | Event::Described(_)
+            | Event::Handoff { .. } => {}
         }
         None
     }

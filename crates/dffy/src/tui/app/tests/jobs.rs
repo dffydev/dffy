@@ -27,6 +27,44 @@ fn added(lines: usize) -> FileDiff {
     }
 }
 
+/// What waits for the diffs on screen starts once each is there or failed,
+/// and right away in a diff without files.
+#[test]
+fn the_diffs_on_screen_are_waited_for_until_they_load_or_fail() {
+    let mut app = files_app(100, 20);
+    app.draw();
+    assert!(!app.shows_diffs());
+    // A diff that comes can bring the next file on screen.
+    while !app.shows_diffs() {
+        let waited = app.visible.clone();
+        for file in waited {
+            let path = app.doc.document.files()[file].change().path.to_string();
+            let mut done = diffed(&app, file, diff(&path));
+            if let Done::Diff { result, .. } = &mut done
+                && file == 0
+            {
+                *result = Err("can't be read".to_owned());
+            }
+            app.event(Event::Diffed(done));
+        }
+        app.draw();
+    }
+    assert!(app.doc.document.files()[0].file().is_none());
+
+    let mut app = App::new(
+        &Config::default(),
+        Theme::default_theme(),
+        "working tree".to_owned(),
+        None,
+        (100, 20),
+        Indicators::Classic,
+    );
+    app.draw();
+    assert!(!app.shows_diffs(), "still listing");
+    app.event(Event::EnumerationDone(None));
+    assert!(app.shows_diffs());
+}
+
 /// The scope line is a job of its own, asked for once the file's
 /// highlighting is ready: until it's done the title keeps the hunk's
 /// heading, then it shows the definitions.

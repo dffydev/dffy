@@ -12,6 +12,10 @@ Plugins and features marked experimental can still change between releases.
 
 - With nothing left to decide on your own changes, `enter` on the overview runs `git commit -v` in a new terminal tab when something is staged, and says how to stage when nothing is. When files changed since an agent read or checked them, it has those read or checked first. See [viewer.md](docs/viewer.md#decisions-by-an-agent).
 
+### Fixed
+
+- dffy opens faster when you haven't chosen a review plugin in your config: the first diffs show before it looks for an installed one.
+
 ## 0.13.0 (2026-12-26)
 
 ### Added

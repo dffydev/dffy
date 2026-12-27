@@ -176,6 +176,9 @@ pub(crate) enum Event {
         last: String,
         head: String,
     },
+    /// The review plugin that `auto` found, looked for once the first diffs
+    /// are on screen; `None` without one.
+    ReviewPlugin(Option<String>),
     /// The review plugin's naming, asked for after the first frame; `None`
     /// when it can't initialize.
     Described(Option<review::Described>),
@@ -1103,7 +1106,7 @@ struct Session<'a> {
     /// What [`prepare`] left for the state file.
     unwritten: Vec<(&'static str, String)>,
     /// The review plugin's naming is still to be asked for, once the first
-    /// frame is out; see [`Event::Described`].
+    /// diffs are on screen; see [`Event::Described`].
     describe: bool,
     /// The `detect` request for the branch's review, made once the first
     /// frame is out: starting the plugin takes a fork and exec.
@@ -1299,10 +1302,9 @@ impl Session<'_> {
         self.events.send(Event::Watch(ready)).ok();
     }
 
-    /// Starts what waits for a frame to be out: the review plugin's
-    /// naming, the comments file and its watch, `detect`, and the control
-    /// API's registration.
-    fn start_deferred(&mut self, app: &mut App) -> io::Result<()> {
+    /// Starts what waits for a frame to be out: the comments file and its
+    /// watch, `detect`, and the control API's registration.
+    fn start_deferred(&mut self, app: &mut App) {
         if let Some(info) = self.register.take() {
             let events = self.events.clone();
             let registered = crate::control::viewer::register(info, move |inbound| {
@@ -1311,32 +1313,6 @@ impl Session<'_> {
             match registered {
                 Ok(registration) => self.control = Some(registration),
                 Err(e) => app.message(format!("dffy ctl can't reach this viewer: {e}")),
-            }
-        }
-        if std::mem::take(&mut self.describe) {
-            // Unresolved only under `auto`, as a name or `none` resolves
-            // before the viewer starts.
-            if self.review_name.is_none() {
-                self.review_name = crate::plugin::Review::Auto.resolve(self.cache.as_ref());
-                app.set_review_plugin(self.review_name.clone());
-            }
-            // `detect` needs the plugin running anyway, so it's the one
-            // asked; otherwise the cache, else a plugin started for it
-            // alone, answers.
-            match self.review_name.clone() {
-                None => self.detect_described = false,
-                Some(_) if self.detect_described => {
-                    self.plugin().ok();
-                }
-                Some(name) => {
-                    let (events, cache) = (self.events.clone(), self.cache.clone());
-                    std::thread::Builder::new()
-                        .name("dffy-review-describe".into())
-                        .spawn(move || {
-                            let described = crate::describe_review(&name, cache.as_ref(), false);
-                            events.send(Event::Described(described.ok())).ok();
-                        })?;
-                }
             }
         }
         if let Some(unread) = self.unread.take() {
@@ -1373,6 +1349,46 @@ impl Session<'_> {
         }
         if let Some(Action::Review { id, request }) = self.detect.take() {
             self.request(id, &request);
+        }
+    }
+
+    /// Finds the review plugin, which comes back as [`Event::ReviewPlugin`],
+    /// unless it's known already, and asks for its naming.
+    fn find_review(&mut self) -> io::Result<()> {
+        if self.review_name.is_some() {
+            return self.describe_review();
+        }
+        // Unknown only under `auto`, as a name or `none` resolves before the
+        // viewer starts.
+        let (events, cache) = (self.events.clone(), self.cache.clone());
+        std::thread::Builder::new()
+            .name("dffy-review-find".into())
+            .spawn(move || {
+                let name = crate::plugin::Review::Auto.resolve(cache.as_ref());
+                events.send(Event::ReviewPlugin(name)).ok();
+            })?;
+        Ok(())
+    }
+
+    /// Asks for the review plugin's naming, which comes back as
+    /// [`Event::Described`]. `detect` needs the plugin running anyway, so
+    /// it's the one asked; otherwise the cache, else a plugin started for it
+    /// alone, answers.
+    fn describe_review(&mut self) -> io::Result<()> {
+        match self.review_name.clone() {
+            None => self.detect_described = false,
+            Some(_) if self.detect_described => {
+                self.plugin().ok();
+            }
+            Some(name) => {
+                let (events, cache) = (self.events.clone(), self.cache.clone());
+                std::thread::Builder::new()
+                    .name("dffy-review-describe".into())
+                    .spawn(move || {
+                        let described = crate::describe_review(&name, cache.as_ref(), false);
+                        events.send(Event::Described(described.ok())).ok();
+                    })?;
+            }
         }
         Ok(())
     }
@@ -1452,15 +1468,17 @@ impl Session<'_> {
                 keep_text(app, &text);
             }
             self.paint(app)?;
-            if self.unread.is_some()
-                || self.describe
-                || self.detect.is_some()
-                || self.register.is_some()
-            {
-                self.start_deferred(app)?;
+            if self.unread.is_some() || self.detect.is_some() || self.register.is_some() {
+                self.start_deferred(app);
                 // The threads they placed and the jobs they want go out
                 // before the loop waits.
                 continue;
+            }
+            // Finding the plugin may list every directory of PATH, and on any
+            // thread that takes a core from the diffs being made.
+            if self.describe && app.shows_diffs() {
+                self.describe = false;
+                self.find_review()?;
             }
             if !app.listing()
                 && let Some(command) = self.at.take()
@@ -1508,6 +1526,11 @@ impl Session<'_> {
                     Event::Interrupt => {
                         stop(app, self.review_run.as_ref(), rx);
                         return Ok(());
+                    }
+                    Event::ReviewPlugin(name) => {
+                        app.set_review_plugin(name.clone());
+                        self.review_name = name;
+                        self.describe_review()?;
                     }
                     Event::Described(Some(described)) => {
                         app.set_naming(Some(described.naming));

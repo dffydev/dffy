@@ -488,14 +488,23 @@ pub(crate) enum CommentsAction {
         #[arg(long, value_enum, value_name = "what")]
         takes: Vec<Takes>,
     },
-    /// Say that a listening session was just prompted or, with --edited, edited a file; never fails
+    /// Say that a listening session was just prompted here, or what an option says of it; never fails
     Listening {
         /// The key its `dffy comments listen` was given
         #[arg(long, value_name = "key")]
         key: String,
-        /// It edited a file; without it, it was prompted
+        /// It edited a file
         #[arg(long)]
         edited: bool,
+        /// It moved here, and wasn't prompted
+        #[arg(long, conflicts_with = "edited")]
+        moved: bool,
+        /// It's called the `name` that a JSON list of sessions on stdin gives the one whose `pid` is the key
+        #[arg(long, conflicts_with_all = ["edited", "moved"])]
+        sessions: bool,
+        /// Where it is comes from the `cwd` in an agent hook's JSON on stdin; a subagent's says nothing of it
+        #[arg(long, conflicts_with_all = ["edited", "sessions"])]
+        hook: bool,
     },
 }
 

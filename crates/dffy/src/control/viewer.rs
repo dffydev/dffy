@@ -84,12 +84,15 @@ pub(crate) enum Takes {
     Unknown,
 }
 
-/// When a listening session did things, in seconds since 1970.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a listening session is called and when it did things, in seconds
+/// since 1970.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Facts {
     pub started: u64,
     pub edited: Option<u64>,
     pub prompted: Option<u64>,
+    /// Text that may hold anything.
+    pub title: Option<String>,
 }
 
 impl Facts {
@@ -99,6 +102,9 @@ impl Facts {
             started: get("started")?.ok_or_else(|| Fault::invalid("started is needed"))?,
             edited: get("edited")?,
             prompted: get("prompted")?,
+            title: (params.and_then(|p| p.get("title")))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
     }
 }
@@ -736,7 +742,7 @@ mod tests {
         };
         assert_eq!(
             listens(
-                r#"{"worktree":"/w","key":"7","listener":3,"takes":["walkthrough"],"started":100,"edited":120,"prompted":null}"#
+                r#"{"worktree":"/w","key":"7","listener":3,"takes":["walkthrough"],"started":100,"edited":120,"prompted":null,"title":"Fix it"}"#
             ),
             Ok(Listens {
                 request: 9,
@@ -746,6 +752,7 @@ mod tests {
                     started: 100,
                     edited: Some(120),
                     prompted: None,
+                    title: Some("Fix it".into()),
                 },
                 takes: Takes::Walkthrough,
             })

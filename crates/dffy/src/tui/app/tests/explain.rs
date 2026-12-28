@@ -54,6 +54,7 @@ impl Fixture {
                 started: now() - 7200,
                 edited: edited.map(|ago| now() - ago),
                 prompted: None,
+                title: None,
             },
             takes,
         };

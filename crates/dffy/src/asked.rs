@@ -22,7 +22,7 @@ use std::time::SystemTime;
 use dffy_core::git::{Repo, Revisions};
 
 use self::about::About;
-pub(crate) use self::hear::hear;
+pub(crate) use self::hear::{hear, input};
 use self::kept::{Entry, Place};
 use crate::render::Canvas;
 use crate::review;

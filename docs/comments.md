@@ -99,7 +99,17 @@ It ends when it's killed, when its stdout's reader goes, when the process that s
 
 Be careful: run it directly or with `exec`. A shell between it and the agent may outlive the agent.
 
-`dffy comments listening --key <key>` tells dffy that session was just prompted, or with `--edited` that it edited a file. An agent's hooks run it. It prints nothing and always exits 0.
+`dffy comments listening --key <key>` tells dffy that session was just prompted, and that it's in the current directory's working tree now, whose viewers it listens to from then on. An agent's hooks run it. It prints nothing and always exits 0.
+
+| Flag | Tells instead |
+|---|---|
+| `--edited` | The session edited a file. |
+| `--moved` | It's in the current directory's working tree now. |
+| `--sessions` | Its title: the `name` of the session whose `pid` is the key, in a JSON list on stdin such as `claude agents --json` prints. |
+
+With `--hook`, the directory is the `cwd` in the hook's JSON on stdin. When that has an `agent_id`, it's a subagent's, and the session stays where it was.
+
+After dffyd restarts, a session counts where it started until the next of these.
 
 ## Writing: `dffy comments apply`
 

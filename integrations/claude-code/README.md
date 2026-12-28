@@ -16,7 +16,7 @@ It needs a `dffy` with `dffy comments listen` and `dffy asked` on `PATH`. What a
 | File | What it does |
 |---|---|
 | `monitors/monitors.json` | Runs `dffy comments listen` for the session's life. What it prints wakes the session. |
-| `hooks/hooks.json` | Gives each session `hooks/session-start.json`. Reports each prompt and file edit with `dffy comments listening`, so dffy can tell sessions apart. Hands dffy each prompt's words with `dffy asked add`. |
+| `hooks/hooks.json` | Gives each session `hooks/session-start.json`. Reports each prompt, file edit and change of directory with `dffy comments listening`, and the session's title from `claude agents --json`, so dffy knows where each session is and can tell them apart. Hands dffy each prompt's words with `dffy asked add`. |
 | `hooks/session-start.json` | What a session is told: how to take a hand-over or a request to explain its change, and what not to do. |
 
 For whoever changes it:
@@ -24,7 +24,9 @@ For whoever changes it:
 - Any exit of the monitor's command, 0 included, starts a turn in the session. So without `dffy comments listen` it sleeps, and its stderr is dropped.
 - The monitor is probed by its `--help`, not by a version. A dffy without `comments` reads the words as a diff's arguments and prints that help, so the probe looks for `--takes` in it, and then for `--key`. dffy never sends a request to explain a change to a listener that didn't say it takes one. dffy's tests run the command.
 - `$PPID` is the Claude process for the monitor and the hooks alike, and stays the same through `/clear`. It's written without braces: Claude Code substitutes `${…}` in a monitor's command itself.
-- The hooks but the first are `async`, print nothing and always exit 0, whichever dffy runs. What a prompt's hook prints would reach Claude as context.
+- The hooks but `SessionStart`'s print nothing and always exit 0, whichever dffy runs. What a prompt's hook prints would reach Claude as context. They're `async`, except `CwdChanged`'s: of two quick changes, the last has to be told last.
+- `claude agents --json` lists the running sessions with their `pid` and `name`. No hook's input has the title that Claude Code gives a session, and it comes after the first prompt, so edits and the end of a turn tell it too.
+- An edit doesn't say where the session is, as a subagent may edit in a worktree of its own. A prompt does, through `--hook`, which leaves a subagent's out. A dffy without `--hook` gets the prompt alone.
 - `dffy asked add` reads the hook's JSON on stdin, so it's a hook of its own. dffy's tests run its line from `hooks.json`.
 - `plugin.json` has no `version`, so each commit is one to update to. A version there would hold everyone on their copy until it's changed.
 

@@ -28,6 +28,10 @@ use crate::tui::menu::Run;
 /// session left.
 const GAP: Duration = Duration::from_secs(1);
 
+/// The most characters shown of a session's title: the list's rows have room
+/// for it and what the session last did.
+const TITLE: usize = 32;
+
 #[derive(Default)]
 pub(super) struct Listeners {
     /// In the order they came.
@@ -75,7 +79,8 @@ pub(crate) enum HandTo {
 pub(crate) struct Listening {
     pub number: u64,
     pub name: String,
-    /// ` · edited 3h ago`, when others listen too.
+    /// ` · Fix the login`, or without a title ` · edited 3h ago` when others
+    /// listen too.
     pub told_apart: String,
 }
 
@@ -119,10 +124,36 @@ impl Listener {
         did("started", self.facts.started)
     }
 
-    /// Its row in the list: `claude · started 2h ago · edited 3m ago`.
+    /// ` · Fix the login`, safe to draw and cut to [`TITLE`].
+    fn title(&self) -> Option<String> {
+        let title = self.facts.title.as_deref()?;
+        let cut = title.chars().count() > TITLE;
+        let kept: String = title
+            .chars()
+            .take(if cut { TITLE - 1 } else { TITLE })
+            .collect();
+        let more = if cut { "…" } else { "" };
+        Some(format!(" · {}{more}", escape(kept.trim_end().as_bytes())))
+    }
+
+    /// Which session it is, after its name: its title, or without one what
+    /// it last did, where `several` listen.
+    fn told_apart(&self, several: bool) -> String {
+        self.title().unwrap_or_else(|| {
+            if several {
+                self.last_did().unwrap_or_else(|| self.started())
+            } else {
+                String::new()
+            }
+        })
+    }
+
+    /// Its row in the list: `claude · Fix the login · edited 3m ago`, or
+    /// `claude · started 2h ago · edited 3m ago` without a title.
     fn row(&self) -> String {
+        let which = self.title().unwrap_or_else(|| self.started());
         let last = self.last_did().unwrap_or_default();
-        format!("{}{}{last}", self.name(), self.started())
+        format!("{}{which}{last}", self.name())
     }
 }
 
@@ -147,18 +178,11 @@ impl Listeners {
         let chosen = live.iter().find(|l| Some(l.number) == self.chosen);
         match (&live[..], chosen, (edited.next(), edited.next())) {
             ([], ..) => Target::Nobody,
-            ([one], ..) | (_, Some(one), _) | (_, _, (Some(one), None)) => {
-                let told_apart = if live.len() > 1 {
-                    one.last_did().unwrap_or_else(|| one.started())
-                } else {
-                    String::new()
-                };
-                Target::One(Listening {
-                    number: one.number,
-                    name: one.name(),
-                    told_apart,
-                })
-            }
+            ([one], ..) | (_, Some(one), _) | (_, _, (Some(one), None)) => Target::One(Listening {
+                number: one.number,
+                name: one.name(),
+                told_apart: one.told_apart(live.len() > 1),
+            }),
             _ => Target::Unclear,
         }
     }
@@ -171,6 +195,7 @@ impl Listeners {
                 started,
                 edited,
                 prompted,
+                ..
             } = l.facts;
             Reverse((edited, prompted, started, l.number))
         });
@@ -544,11 +569,7 @@ impl App {
         let session = |l: &Listener, several: bool| Session {
             number: l.number,
             name: l.name(),
-            told_apart: if several {
-                l.last_did().unwrap_or_default()
-            } else {
-                String::new()
-            },
+            told_apart: l.told_apart(several),
         };
         let able = self.listeners.explainers();
         let chosen = able

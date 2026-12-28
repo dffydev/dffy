@@ -6924,6 +6924,82 @@ fn a_session_gets_nothing_from_another_worktrees_viewer() {
     }
 }
 
+/// A session that started outside the working tree and moved there gets its
+/// threads, by the title Claude Code gives it, once the plugin's hooks said
+/// so. What a subagent does elsewhere doesn't move it.
+#[test]
+fn a_session_is_sent_threads_where_it_moved_to() {
+    let hooks = include_str!("../../../integrations/claude-code/hooks/hooks.json");
+    let line_with = |flag: &str| {
+        let mut lines = hooks.lines().filter(|l| l.contains("comments listening"));
+        let line = lines.find(|l| l.contains(flag)).expect("a hook");
+        let (_, command) = line.split_once("\"command\": \"").expect("a command");
+        command.split('"').next().expect("its end").to_owned()
+    };
+    let [moved, titled, prompted] = ["--moved", "--sessions", "$PPID --hook"].map(line_with);
+    let repo = repo();
+    let dir = repo.path();
+    let elsewhere = tempfile::tempdir().expect("tempdir");
+    let sessions = Sessions::new();
+    let bin = sessions.bin.path();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_dffy"), bin.join("dffy")).expect("link");
+    std::os::unix::fs::symlink(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stubs/claude-agents.sh"),
+        bin.join("claude"),
+    )
+    .expect("link");
+    let key = std::process::id().to_string();
+    std::fs::write(
+        bin.join("agents.json"),
+        format!(r#"[{{"id":"a","name":"Another"}},{{"pid":{key},"name":"Baby registry"}}]"#),
+    )
+    .expect("write");
+    let hook = |command: &str, input: String| {
+        use std::io::Write as _;
+        let mut sh = Command::new("sh");
+        let env = sessions.dffy(dir, &[]);
+        sh.envs((env.get_envs()).filter_map(|(key, value)| Some((key, value?))));
+        let mut child = sh
+            .args(["-c", command])
+            .env("PATH", format!("{}:{TOOLS}", path(&sessions.bin)))
+            .env("STUB", bin)
+            .current_dir(elsewhere.path())
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("sh runs");
+        let mut stdin = child.stdin.take().expect("stdin");
+        // One that reads none of it may have ended.
+        stdin.write_all(input.as_bytes()).ok();
+        drop(stdin);
+        assert!(child.wait().expect("ends").success());
+    };
+    let session = sessions.listen(elsewhere.path(), &key);
+    let mut term = sessions.view(dir, &[]);
+    write_thread(&mut term, "Spell it out");
+    term.send(" ");
+    // It's known to be here once it listens.
+    term.wait_for("the session", |t| {
+        hook(&moved, format!(r#"{{"cwd":"{}"}}"#, dir.display()));
+        hook(&titled, String::new());
+        t.contains(&format!("Send open threads to {key} · Baby registry"))
+    });
+    let away = elsewhere.path().display();
+    hook(&prompted, format!(r#"{{"cwd":"{away}","agent_id":"a1"}}"#));
+    hook(&moved, format!(r#"{{"cwd":"{away}","agent_id":"a1"}}"#));
+    term.send("\x1b");
+    term.send("f");
+    assert!(session.line(1).starts_with("Address dffy review thread "));
+    status_shows(
+        &mut term,
+        &format!("sent the thread to {key} · Baby registry"),
+    );
+    assert!(!sessions.started(), "an agent started");
+    hook(&prompted, format!(r#"{{"cwd":"{away}"}}"#));
+    panel_says(&mut term, "Fix with agent");
+    term.send("q");
+    assert!(term.wait_exit().success());
+}
+
 /// Two viewers in one working tree hold the same session, and each hands
 /// over to it.
 #[test]

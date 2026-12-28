@@ -1025,15 +1025,18 @@ fn a_listener_says_once_that_dffyd_is_older() {
     assert_eq!(said.len(), 1, "{said:?}");
 }
 
-/// Nothing is there to listen for, and no dffyd is started to wait on.
+/// Its session may move into one, which it hears of from dffyd.
 #[test]
-fn a_listener_outside_a_repository_stays_idle() {
+fn a_listener_outside_a_repository_waits_to_move() {
     let dir = tempfile::tempdir().expect("tempdir");
     let runtime = Runtime::new();
     let mut listener = Listener::spawn(&runtime, dir.path());
-    std::thread::sleep(Duration::from_secs(1));
+    let start = Instant::now();
+    while !runtime.status().contains("1 listening session: claude") {
+        assert!(start.elapsed() < TIMEOUT, "{}", runtime.status());
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert!(listener.child.try_wait().expect("wait").is_none());
-    assert!(runtime.status().contains("isn't running"));
     assert_eq!(listener.lines.try_recv().ok(), None);
     assert_eq!(listener.errors.try_recv().ok(), None);
 }

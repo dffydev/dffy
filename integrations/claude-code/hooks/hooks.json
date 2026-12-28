@@ -1,5 +1,5 @@
 {
-  "description": "Tells Claude how to take dffy hand-overs, and dffy what each session was asked for and which was last prompted or edited",
+  "description": "Tells Claude how to take dffy hand-overs, and dffy what each session was asked for, where it is, what it's called and which was last prompted or edited",
   "hooks": {
     "SessionStart": [
       {
@@ -14,6 +14,16 @@
         ]
       }
     ],
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dffy comments listening --key $PPID --moved --hook >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Write|Edit|NotebookEdit",
@@ -21,6 +31,11 @@
           {
             "type": "command",
             "command": "dffy comments listening --key $PPID --edited >/dev/null 2>&1 || true",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "claude agents --json 2>/dev/null | dffy comments listening --key $PPID --sessions >/dev/null 2>&1 || true",
             "async": true
           }
         ]
@@ -31,12 +46,28 @@
         "hooks": [
           {
             "type": "command",
-            "command": "dffy comments listening --key $PPID >/dev/null 2>&1 || true",
+            "command": "dffy comments listening --key $PPID --hook >/dev/null 2>&1 || dffy comments listening --key $PPID >/dev/null 2>&1 || true",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "claude agents --json 2>/dev/null | dffy comments listening --key $PPID --sessions >/dev/null 2>&1 || true",
             "async": true
           },
           {
             "type": "command",
             "command": "dffy asked add --as claude >/dev/null 2>&1 || true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "claude agents --json 2>/dev/null | dffy comments listening --key $PPID --sessions >/dev/null 2>&1 || true",
             "async": true
           }
         ]

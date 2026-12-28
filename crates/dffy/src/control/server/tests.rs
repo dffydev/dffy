@@ -603,6 +603,7 @@ fn activity_reaches_the_views_holding_the_listener() {
         ("started", now()),
         ("edited", now()),
         ("prompted", Value::Null),
+        ("title", Value::Null),
     ]);
     assert_eq!(changed.get("params"), Some(&facts));
 
@@ -611,6 +612,47 @@ fn activity_reaches_the_views_holding_the_listener() {
     assert_eq!(report("7", false), Some(1));
     listener.listen(Some("7"));
     let (_, _, params) = view.handed();
+    assert_eq!(params.get("edited"), Some(&now()));
+    assert_eq!(params.get("prompted"), Some(&now()));
+}
+
+/// A session that moves leaves the views of the working tree it was in for
+/// those of the one it's in, and stays there though its listener asks again
+/// as it did at first. What it edited stays with the working tree it edited.
+#[test]
+fn a_listener_follows_its_session() {
+    let (_dir, path, _) = start(me());
+    let mut old = Peer::view(&path, "/w", 1);
+    let mut new = Peer::view(&path, "/new", 2);
+    let mut listener = Peer::listener(&path, "claude", Some("7"));
+    let in_old = old.handed().0;
+    let mut hook = Peer::open(&path);
+    let mut report = |fields: &str| {
+        hook.send(&format!(
+            r#"{{"id":1,"method":"comments/listening","params":{{"key":"7",{fields}}}}}"#
+        ));
+        assert!(hook.recv().get("result").is_some(), "{fields}");
+    };
+    report(r#""edited":true"#);
+    assert_eq!(method(&old.recv()), Some("listener/changed"));
+
+    report(r#""worktree":"/new","title":"Fix the login""#);
+    assert_eq!(old.called_off(), Some(in_old));
+    let (id, _, params) = new.handed();
+    assert_eq!(params.get("worktree").and_then(Value::as_str), Some("/new"));
+    assert_eq!(
+        params.get("title").and_then(Value::as_str),
+        Some("Fix the login")
+    );
+    assert_eq!(params.get("edited"), Some(&Value::Null), "nothing there");
+    assert_eq!(params.get("prompted"), Some(&Value::Null));
+
+    new.hand_over(id, "thread 1");
+    assert_eq!(listener.prompted(), (number(2), "thread 1".to_owned()));
+    listener.listen(Some("7"));
+    new.handed();
+    report(r#""worktree":"/w","edited":false"#);
+    let (_, _, params) = old.handed();
     assert_eq!(params.get("edited"), Some(&now()));
     assert_eq!(params.get("prompted"), Some(&now()));
 }

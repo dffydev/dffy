@@ -55,9 +55,9 @@ claude plugin marketplace add dffydev/dffy
 claude plugin install dffy@dffy
 ```
 
-Then start a new Claude Code session, in the same working tree as `dffy`. A thread you send wakes the session. It edits under its own permission mode, replies as `claude`, and leaves resolving the thread to you.
+Then start a new Claude Code session, in the same working tree as `dffy`, or go there from one with `/cd`: it counts there from its next prompt. A thread you send wakes the session. It edits under its own permission mode, replies as `claude`, and leaves resolving the thread to you.
 
-It listens only in folders you trust, not with `-p`, and only in a git working tree.
+It listens only in folders you trust, and not with `-p`. The viewer shows it by its title, which `/rename` sets.
 
 Be careful: the session takes a thread you send as your request, whoever wrote the comments in it. It does the code change the thread asks for, and treats anything more in someone else's comment as information only. These are instructions to a model. The session's own permissions are the only limit.
 
@@ -67,6 +67,6 @@ Prompts can hold secrets. They stay on this machine, in the git directory, for 3
 
 `dffy asked rm --all` deletes them. To turn this off, set `keep-prompts = false` in the [config file](config.md).
 
-After you upgrade dffy, run `claude plugin update dffy@dffy` and `dffy daemon stop`, and reopen your viewers and sessions. A session that started with an older plugin takes threads, but can't be asked to explain its change. To turn the plugin off, run `claude plugin disable dffy@dffy`. To remove it, run `claude plugin uninstall dffy@dffy`.
+After you upgrade dffy, run `claude plugin update dffy@dffy` and `dffy daemon stop`, and reopen your viewers and sessions. A session that started with an older plugin takes threads, but may show without its title, and may not be one you can ask to explain its change. To turn the plugin off, run `claude plugin disable dffy@dffy`. To remove it, run `claude plugin uninstall dffy@dffy`.
 
 Other agents that can run a command in the background can listen the same way. `dffy agents show` tells them how.

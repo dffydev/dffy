@@ -24,18 +24,25 @@ const ASK: &str = "DFFY_ASK";
 /// the JSON that hooks get, whose `prompt` it is, and whose `cwd` is where
 /// it was typed, unless `dir` says.
 pub(crate) fn hear(dir: Option<&Path>, agent: &str, keep: bool) {
+    let input = input();
+    if let Some(input) = input.filter(|_| keep && std::env::var_os(ASK).is_none()) {
+        keep_prompt(dir, agent, &input, SystemTime::now());
+    }
+}
+
+/// What a hook is given on stdin, `None` from a terminal or when it can't be
+/// read.
+pub(crate) fn input() -> Option<Vec<u8>> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
-        return;
+        return None;
     }
     let mut input = Vec::new();
     let mut stdin = stdin.lock();
     let read = stdin.by_ref().take(MAX_INPUT).read_to_end(&mut input);
     // All of it is taken, as the agent may mind a pipe that closes early.
     io::copy(&mut stdin, &mut io::sink()).ok();
-    if read.is_ok() && keep && std::env::var_os(ASK).is_none() {
-        keep_prompt(dir, agent, &input, SystemTime::now());
-    }
+    read.is_ok().then_some(input)
 }
 
 /// `None` when it isn't kept.

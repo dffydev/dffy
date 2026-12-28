@@ -31,6 +31,8 @@ const ACCEPT_BACKOFF: Range<Duration> = Duration::from_millis(10)..Duration::fro
 /// their answers go out on writer threads, which dffyd stopping right after
 /// would cut short.
 const STOP_WAIT: Duration = Duration::from_secs(1);
+/// The most characters kept of a session's title.
+const MAX_TITLE: usize = 200;
 
 /// The requests dffyd hands to the view they name.
 const FORWARDED: [&str; 6] = [
@@ -109,12 +111,19 @@ struct Listener {
     client: Option<String>,
     /// The listening process, when it said.
     pid: Option<u64>,
+    /// Where its session is now.
     worktree: String,
+    /// The worktree of its last request: where its session started, which it
+    /// goes on naming once the session moved.
+    asked_in: String,
     key: Option<String>,
     /// What it takes besides threads, as it said.
     takes: Vec<String>,
+    /// What its session is called.
+    title: Option<String>,
     started: u64,
-    edited: Option<u64>,
+    /// When it last edited in each worktree.
+    edits: HashMap<String, u64>,
     prompted: Option<u64>,
     /// The key of the last question for a walkthrough it was handed, until
     /// that's asked about.
@@ -150,14 +159,39 @@ impl Listener {
         ])
     }
 
-    /// Seconds since 1970.
-    fn facts(&self) -> [(&'static str, Value); 3] {
+    /// Times are in seconds since 1970, `edited` of the worktree it's in.
+    fn facts(&self) -> [(&'static str, Value); 4] {
         let at = |t: Option<u64>| t.map_or(Value::Null, number);
         [
             ("started", number(self.started)),
-            ("edited", at(self.edited)),
+            ("edited", at(self.edits.get(&self.worktree).copied())),
             ("prompted", at(self.prompted)),
+            ("title", self.title.clone().map_or(Value::Null, text)),
         ]
+    }
+
+    /// Hands its parked request to each of `views` in its worktree.
+    fn hand_to_all(&mut self, views: &BTreeMap<u64, View>, next_forward: &mut u64) {
+        for (&id, view) in views {
+            if view.is_in(&self.worktree) {
+                self.hand_to((id, view), next_forward);
+            }
+        }
+    }
+
+    /// Its session is in `worktree` now: the views of the one it was in give
+    /// its parked request back. Whether it was in another.
+    fn moves_to(&mut self, worktree: &str, views: &BTreeMap<u64, View>) -> bool {
+        if self.worktree == worktree {
+            return false;
+        }
+        worktree.clone_into(&mut self.worktree);
+        for (view, forward) in self.parked.iter_mut().flat_map(|p| p.held.drain(..)) {
+            if let Some(view) = views.get(&view) {
+                view.cancel(forward);
+            }
+        }
+        true
     }
 
     /// Hands its parked request to `view`, by its id.
@@ -591,17 +625,22 @@ impl Server {
                 client: client.map(str::to_owned),
                 pid: None,
                 worktree: String::new(),
+                asked_in: String::new(),
                 key: None,
                 takes: Vec::new(),
+                title: None,
                 started: now(),
-                edited: None,
+                edits: HashMap::new(),
                 prompted: None,
                 asked: None,
                 parked: None,
                 stopped: false,
             },
         };
-        worktree.clone_into(&mut listener.worktree);
+        if listener.asked_in != worktree {
+            worktree.clone_into(&mut listener.asked_in);
+            worktree.clone_into(&mut listener.worktree);
+        }
         listener.key = key;
         listener.takes = takes;
         listener.pid = pid;
@@ -610,27 +649,35 @@ impl Server {
             id: id.clone(),
             held: Vec::new(),
         });
-        for (&id, view) in views.iter().filter(|(_, v)| v.is_in(worktree)) {
-            listener.hand_to((id, view), next_forward);
-        }
+        listener.hand_to_all(views, next_forward);
         listeners.push(listener);
         (self.on_attached)(registry.attached());
         Ok(())
     }
 
-    /// Stamps what the listeners with `key` just did, and tells the views
-    /// holding them.
+    /// Keeps what the listeners with `key` just did, where they are and what
+    /// they're called, as far as it's said, and tells the views holding them,
+    /// or those of the worktree they moved to.
     fn listening<'a>(&self, param: &dyn Fn(&str) -> Option<&'a Value>) -> Result<Value, Fault> {
-        let key = (param("key").and_then(Value::as_str))
-            .filter(|k| !k.is_empty())
-            .ok_or_else(|| Fault::invalid("key must be a string, not empty"))?;
-        let Some(&Value::Bool(edited)) = param("edited") else {
-            return Err(Fault::invalid("edited must be true or false"));
+        let string = |key: &str| match param(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(of)) if !of.is_empty() => Ok(Some(of.as_str())),
+            Some(_) => Err(Fault::invalid(format!("{key} must be a string, not empty"))),
         };
-        let at = Some(now());
+        let key = string("key")?.ok_or_else(|| Fault::invalid("key is needed"))?;
+        let edited = match param("edited") {
+            None | Some(Value::Null) => None,
+            Some(&Value::Bool(edited)) => Some(edited),
+            Some(_) => return Err(Fault::invalid("edited must be true or false")),
+        };
+        let (worktree, title) = (string("worktree")?, string("title")?);
+        let title: Option<String> = title.map(|t| t.chars().take(MAX_TITLE).collect());
         let mut registry = self.registry();
         let Registry {
-            views, listeners, ..
+            views,
+            listeners,
+            next_forward,
+            ..
         } = &mut *registry;
         let mut stamped = 0;
         for listener in listeners
@@ -638,10 +685,20 @@ impl Server {
             .filter(|l| l.key.as_deref() == Some(key))
         {
             stamped += 1;
-            if edited {
-                listener.edited = at;
-            } else {
-                listener.prompted = at;
+            let moved = worktree.is_some_and(|to| listener.moves_to(to, views));
+            match edited {
+                Some(true) => {
+                    listener.edits.insert(listener.worktree.clone(), now());
+                }
+                Some(false) => listener.prompted = Some(now()),
+                None => {}
+            }
+            if title.is_some() {
+                listener.title.clone_from(&title);
+            }
+            if moved {
+                listener.hand_to_all(views, next_forward);
+                continue;
             }
             for (view, forward) in listener.parked.iter().flat_map(|p| &p.held) {
                 if let Some(view) = views.get(view) {
@@ -669,7 +726,7 @@ impl Server {
         let of = listeners.find(|l| l.asked.as_deref() == Some(key) && l.worktree == worktree);
         let edited = of.is_some_and(|listener| {
             listener.asked = None;
-            listener.edited.is_some()
+            listener.edits.contains_key(worktree)
         });
         Ok(object(vec![("edited", Value::Bool(edited))]))
     }

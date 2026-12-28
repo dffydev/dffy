@@ -356,6 +356,7 @@ fn listens(
             started: at(started).unwrap_or_else(now),
             edited: at(edited),
             prompted: at(prompted),
+            title: None,
         },
         takes: Takes::Threads,
     };
@@ -453,6 +454,7 @@ fn a_hand_over_goes_to_the_only_session_that_edited() {
         started: now(),
         edited: Some(now()),
         prompted: None,
+        title: None,
     };
     let request = 101;
     app.event(Event::Control(Inbound::Listened { request, facts }));
@@ -641,6 +643,49 @@ fn one_of_several_sessions_is_named_by_what_it_last_did() {
         status(&mut app).contains("sent the thread to claude · edited 3h ago"),
         "{}",
         status(&mut app)
+    );
+}
+
+/// Sessions with a title go by it, one alone too: cut when it's long, and
+/// never drawn as it came.
+#[test]
+fn sessions_are_named_by_their_titles() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = on_thread(&dir);
+    let titled = |app: &mut App, number: u64, title: &str| {
+        let session = listens(app, (number, "claude"), IDLE);
+        let facts = Facts {
+            started: now(),
+            edited: None,
+            prompted: Some(now() - 120),
+            title: Some(title.to_owned()),
+        };
+        let request = number + 100;
+        app.event(Event::Control(Inbound::Listened { request, facts }));
+        session
+    };
+    let _one = titled(&mut app, 1, "Fix the \u{1b}[2J login");
+    key(&mut app, ' ');
+    let shown = screen(&mut app);
+    assert!(
+        shown.contains("Send to claude · Fix the ^[[2J login"),
+        "{shown}"
+    );
+    esc(&mut app);
+    let _two = titled(&mut app, 2, "A baby registry app inspired by another one");
+    assert_eq!(sends(&mut app), None);
+    let shown = screen(&mut app);
+    assert!(
+        shown.contains("claude · Fix the ^[[2J login · prompted 2m ago")
+            && shown.contains("claude · A baby registry app inspired by… · prompted 2m ago"),
+        "{shown}"
+    );
+    press(&mut app, Key::Enter);
+    assert_eq!(hands_over(&mut app).as_deref(), Some("claude"));
+    let status = status(&mut app);
+    assert!(
+        status.contains("sent the thread to claude · A baby registry"),
+        "{status}"
     );
 }
 

@@ -85,7 +85,7 @@ Lines are 1-based. Times are seconds since 1970. A request on a view names it wi
 | `comments/add` | `view`, `path`, `line`, `side`? (`new`), `text` | `{"view","id","path","line","side","listed"?}`. |
 | `comments/applySuggestion` | `view`, `id` | `{"view","thread","comment","path","start","end","lines"}`, once written. `start` and `end` are the replaced lines, `lines` how many replaced them. |
 | `comments/listen` | `worktree`, `key`?, `pid`?, `takes`? | `{"view","prompt"}`, once a viewer of `worktree` (its canonical root) hands threads over or asks for what's in `takes`. |
-| `comments/listening` | `key`, `edited` | `{"listeners"}`, how many listen with that key. `edited` is true for an edit, false for a prompt. |
+| `comments/listening` | `key`, `edited`?, `worktree`?, `title`? | `{"listeners"}`, how many listen with that key. `edited` is true for an edit, false for a prompt. `worktree` is the canonical root of the working tree the session is in now, whose viewers alone get its `comments/listen` from then on. `title` is what it's called. |
 | `walkthrough/asked` | `key`, `worktree` | `{"edited"}`, whether the session asked for a walkthrough with this key edited files there. A key is good once. False for one that isn't known. |
 | `listeners/list` | | `{"listeners":[{"client","pid","worktree"}]}`. |
 | `listeners/stop` | | `{"listeners":[…]}`, those stopped. Each one's `comments/listen` is answered `stopped`. |
@@ -127,8 +127,8 @@ A viewer sends `views/register` with `pid`, `worktree`, `repository` and `diff`,
 
 | Message | When |
 |---|---|
-| `comments/listen` | For each listener in its working tree, with `takes`, `listener`, `started`, `edited` and `prompted`. The viewer answers `{"prompt":"…"}` on a hand-over, and `{"prompt":"…","asked":"<key>"}` to ask for a walkthrough. dffyd keeps the key for `walkthrough/asked`. |
-| `listener/changed` | `{"id","started","edited","prompted"}`, when a held listener's session edited or was prompted. |
+| `comments/listen` | For each listener in its working tree, with `takes`, `listener`, `started`, `edited`, `prompted` and `title`. `edited` is of this working tree. The viewer answers `{"prompt":"…"}` on a hand-over, and `{"prompt":"…","asked":"<key>"}` to ask for a walkthrough. dffyd keeps the key for `walkthrough/asked`. |
+| `listener/changed` | `{"id","started","edited","prompted","title"}`, when a held listener's session edited, was prompted or got a title. |
 | `$/cancelRequest` | `{"id":…}`, for a request to drop. |
 | `subscriptions` | `{"events":[…]}`, when the subscribed events change. |
 

@@ -231,15 +231,15 @@ A coding agent's session can listen for threads with `dffy comments listen` ([co
 
 While one listens in the viewer's working tree, `f` and `h` send to it, and dffy starts a new agent only when none listens. The session works in its own terminal, under its own permissions, and the agent plugin isn't needed.
 
-You can see where threads go before you press the key: the command panel and the menu say `Send to claude` in place of `Fix with agent`.
+You can see where threads go before you press the key: the command panel and the menu say `Send to claude · Fix the login` in place of `Fix with agent`. `Fix the login` is the session's title, as Claude Code's `/rename` sets it or Claude Code gives it. A session without a title shows as `claude`, with when it last edited or was prompted if several listen.
 
 If several sessions listen, the threads go to:
 
 - The one you picked before.
-- Else the only one that edited files.
-- Else the one you pick from a list.
+- Else the only one that edited files here.
+- Else the one you pick from a list, by its title and what it last did.
 
-Only sessions in the viewer's own working tree count, since one in another worktree would change the wrong files.
+Only sessions in the viewer's own working tree count, since one in another worktree would change the wrong files. A session that changes directory counts where it is now, wherever it started.
 
 ## Understanding a large change
 

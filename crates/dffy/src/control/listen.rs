@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use super::client::{self, Client};
 use super::{WALKTHROUGH, number, object, text};
 use crate::Error;
-use crate::plugin::json::Value;
+use crate::plugin::json::{self, Value};
 
 /// The wait before connecting again, doubling to the end while connections
 /// don't last.
@@ -43,11 +43,7 @@ pub(crate) fn listen(
                 leave();
             }
         })?;
-    let worktree = crate::base_dir(dir)
-        .ok()
-        .and_then(|dir| client::worktree_of(&dir))
-        .and_then(|w| w.into_os_string().into_string().ok());
-    let Some(worktree) = worktree else {
+    let Some(worktree) = place(dir) else {
         loop {
             thread::park();
         }
@@ -81,6 +77,15 @@ pub(crate) fn listen(
         thread::sleep(wait);
         wait = (wait * 2).min(BACKOFF.end);
     }
+}
+
+/// The working tree `dir`, or the current directory, is in, as viewers
+/// register theirs. Outside of any it's the directory itself, which no viewer
+/// has: a session there may move into one.
+fn place(dir: Option<&Path>) -> Option<String> {
+    let dir = crate::base_dir(dir).ok()?;
+    let place = client::worktree_of(&dir).unwrap_or_else(|| dir.canonicalize().unwrap_or(dir));
+    place.into_os_string().into_string().ok()
 }
 
 /// Prints the prompts handed over on `client` until its dffyd is gone, or
@@ -128,15 +133,61 @@ fn say(said: &mut HashSet<String>, message: String) {
     }
 }
 
-/// `dffy comments listening`: says that the session listening with `key`
-/// just edited a file, or was just prompted. Nobody may be listening, so a
-/// failure is nothing to say.
-pub(crate) fn listening(key: &str, edited: bool) {
+/// What `dffy comments listening` tells of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Told {
+    /// It was prompted, where it is.
+    Prompted,
+    /// It edited a file. Where isn't told, as a subagent may edit in a
+    /// working tree of its own.
+    Edited,
+    /// Where it is.
+    Moved,
+    /// What it's called, from the list of sessions on stdin.
+    Called,
+}
+
+/// `dffy comments listening`: tells `told` of the session listening with
+/// `key`, which is in `dir`, or where the hook's JSON on stdin says when it's
+/// a `hook`. Nobody may be listening, so a failure is nothing to say.
+pub(crate) fn listening(dir: Option<&Path>, key: &str, told: Told, hook: bool) {
+    let mut params = vec![("key", text(key))];
+    match told {
+        Told::Edited => params.push(("edited", Value::Bool(true))),
+        Told::Called => match crate::asked::input().and_then(|list| title(&list, key)) {
+            Some(title) => params.push(("title", text(title))),
+            None => return,
+        },
+        Told::Prompted | Told::Moved => {
+            if told == Told::Prompted {
+                params.push(("edited", Value::Bool(false)));
+            }
+            let input = if hook { crate::asked::input() } else { None };
+            let input = input.and_then(|input| json::parse(&input).ok());
+            let of = |key| input.as_ref()?.get(key)?.as_str();
+            // A subagent may be in a working tree of its own.
+            if of("agent_id").is_none() {
+                let place = place(dir.or_else(|| of("cwd").map(Path::new)));
+                params.extend(place.map(|place| ("worktree", text(place))));
+            }
+        }
+    }
     let Ok(Some(mut client)) = client::connect_within("dffy comments", REPORT) else {
         return;
     };
-    let params = object(vec![("key", text(key)), ("edited", Value::Bool(edited))]);
-    client.call("comments/listening", params).ok();
+    client.call("comments/listening", object(params)).ok();
+}
+
+/// The `name` of the session whose `pid` is `key` in `list`, a JSON array of
+/// sessions.
+fn title(list: &[u8], key: &str) -> Option<String> {
+    let list = json::parse(list).ok()?;
+    let is_it = |of: &&Value| {
+        let pid = of.get("pid").and_then(Value::as_usize);
+        pid.is_some_and(|pid| pid.to_string() == key)
+    };
+    let name = list.as_array()?.iter().find(is_it)?.get("name")?.as_str()?;
+    Some(name.trim().to_owned()).filter(|name| !name.is_empty())
 }
 
 /// Whether the session that a viewer asked for a walkthrough with `key`

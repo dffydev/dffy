@@ -467,11 +467,28 @@ fn print_fatal(ctx: &Ctx, message: &str, hint: Option<&str>) {
 /// Runs `dffy comments listening` or `dffy asked add`, if `cli` is one: an
 /// agent's hook, which says nothing, the config's warnings included.
 fn report(cli: &Cli, config: &Config) -> bool {
+    use crate::control::listen::Told;
+
     match &cli.command {
         Some(Command::Comments(CommentsArgs {
-            action: Some(CommentsAction::Listening { key, edited }),
+            action:
+                Some(CommentsAction::Listening {
+                    key,
+                    edited,
+                    moved,
+                    sessions,
+                    hook,
+                }),
             ..
-        })) => control::listen::listening(key, *edited),
+        })) => {
+            let told = match (edited, moved, sessions) {
+                (true, ..) => Told::Edited,
+                (_, true, _) => Told::Moved,
+                (.., true) => Told::Called,
+                _ => Told::Prompted,
+            };
+            control::listen::listening(cli.global.dir.as_deref(), key, told, *hook);
+        }
         Some(Command::Asked {
             action: Some(AskedAction::Add { name }),
         }) => asked::hear(cli.global.dir.as_deref(), name, config.keep_prompts),

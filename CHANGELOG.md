@@ -2,6 +2,17 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Added
+
+- The viewer names the Claude Code session that threads go to by its title, in the command panel, the menu, the list to pick from and what it says after. It needs dffy's Claude Code plugin updated. See [viewer.md](docs/viewer.md#sending-to-a-running-session).
+- `dffy comments listening` takes `--moved`, `--hook` and `--sessions`, and the control API's `comments/listening` takes `worktree` and `title`. See [comments.md](docs/comments.md#listening-dffy-comments-listen).
+
+### Fixed
+
+- `f` and `h` send to a Claude Code session that started in another directory and moved to the viewer's working tree, where they started a new agent.
+
 ## 0.14.0 (2026-12-27)
 
 ### Added

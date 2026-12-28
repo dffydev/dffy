@@ -54,7 +54,8 @@ struct Waiting {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Session {
     pub number: u64,
-    /// Escaped, and with when it edited where others did too.
+    /// Escaped, as is `told_apart`: its title, or without one when it edited
+    /// where others did too.
     pub name: String,
     pub told_apart: String,
 }

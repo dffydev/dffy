@@ -469,6 +469,8 @@ dffy tells what came of a fix by how your agent's reply in its thread starts, wh
 
 With no decision selected, as at the top of the page, `f` has all that's left fixed. It asks once, as `have claude fix all 5? enter sends · esc: no`, and they go to your agent together, with the fixes that wait. What you accepted, commented on or asked about stays as it is. `u` right after takes back the ones that weren't handed over yet. On a review that isn't checked out, `f` says why it can't.
 
+The top of the page counts the fixes that were sent and have no answer. If the session that had them closed, `S` sends them again, once no other fix waits. It asks first, as `send 5 fixes with no answer to claude again? enter sends · esc: no`, because dffy can't tell a session that closed from one that's still at work on them.
+
 On a page with [a walkthrough](#a-walkthrough), a part with something to decide in its changes says so after its title, as `1 to decide, 2 problems`, or as `3 issues` where there's less room, until you settle them. `NOT COVERED` does too. A decision that's about two parts is counted in both. Select the part to see its decisions beside the list. `l` goes to them, and so does a click. With a decision selected, its part is marked with `▹`.
 
 When nothing is left, `enter` at the top of the page does what's next: it sends what's to fix to [a session that listens or your agent](#sending-to-a-running-session), posts your questions, or opens the dialog that posts a review. On your own uncommitted changes it's the first of these that applies:

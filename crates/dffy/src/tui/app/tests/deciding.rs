@@ -1403,6 +1403,56 @@ fn s_sends_the_fixes_now() {
     f.lacks("to send");
 }
 
+/// A session may close before it does what it was sent: `S` asks to send the
+/// fixes with no answer again, and one that was answered isn't among them.
+#[test]
+fn fixes_with_no_answer_can_be_sent_again() {
+    let mut f = Fixture::judged();
+    f.keys("jf");
+    f.press(Key::Enter);
+    f.keys("fKeep flags under 256");
+    f.press(Key::Enter);
+    let [first, second] = [f.root_of("customer data"), f.root_of("existing users")];
+    f.keys("S");
+    let sent = f.app.take_handoff().expect("handed over").what.roots();
+    f.lacks("no answer yet");
+    f.reached(sent.clone());
+    f.has("2 fixes with no answer yet · S sends them again");
+
+    f.keys("S");
+    let status = f.status();
+    assert!(
+        status.contains("send 2 fixes with no answer to your agent again? enter sends"),
+        "{status}"
+    );
+    f.press(Key::Esc);
+    assert!(f.app.take_handoff().is_none(), "declined");
+    f.keys("S");
+    f.press(Key::Enter);
+    let again = f.app.take_handoff().expect("handed over again");
+    assert_eq!((again.what.roots(), again.to), (sent.clone(), To::Anyone));
+    f.reached(sent);
+
+    // Answered while it's asked about, the first isn't sent with the other.
+    f.keys("S");
+    f.fixer_says(&first, "Fixed. It keeps them.");
+    f.press(Key::Enter);
+    assert!(f.app.take_handoff().is_none(), "asks again");
+    let status = f.status();
+    assert!(status.contains("send 1 fix with no answer"), "{status}");
+    f.press(Key::Esc);
+    f.keys("S");
+    f.press(Key::Enter);
+    let again = f.app.take_handoff().expect("handed over again");
+    assert_eq!(again.what.roots(), std::slice::from_ref(&second));
+
+    f.fixer_says(&second, "Done, see the diff.");
+    f.lacks("no answer yet");
+    f.keys("S");
+    let status = f.status();
+    assert!(status.contains("no fix waits to be sent"), "{status}");
+}
+
 /// Fixes reaching an agent once the page is closed are sent all the same,
 /// in the next viewer too.
 #[test]

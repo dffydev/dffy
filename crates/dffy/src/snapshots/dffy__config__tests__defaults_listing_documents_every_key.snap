@@ -540,7 +540,7 @@ expression: text
 <dim># undo_decision: on the overview: undo what you did about the decision selected, or having them all fixed</>
 <hint>keybind</><dim> = </>overview:u=undo_decision
 
-<dim># send_fixes: on the overview: hand every fix not yet handed over to a coding agent</>
+<dim># send_fixes: on the overview: hand every fix not yet handed over to a coding agent, or with none, ask to hand those with no answer over again</>
 <hint>keybind</><dim> = </>overview:S=send_fixes
 
 <dim># show_details: on the overview: show its details, or what's to decide again</>

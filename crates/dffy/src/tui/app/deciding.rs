@@ -1025,11 +1025,16 @@ impl App {
                 ("YOUR CALL", Some(Role::Hint), none_left())
             }
         };
-        if !sheet.to_send.is_empty() {
-            let key = self.keys.overview_chords(Act::SendFixes).next();
-            let sends = key.map_or(String::new(), |key| format!(" · {} sends now", key.name()));
-            let fixes = fixes_words(sheet.to_send.len());
-            notes.insert(0, (format!("{fixes} to send{sends}"), Role::Hint));
+        let fixes = match (sheet.to_send.len(), sheet.unanswered.len()) {
+            (0, 0) => None,
+            (0, n) => Some((n, "with no answer yet", "sends them again")),
+            (n, _) => Some((n, "to send", "sends now")),
+        };
+        if let Some((n, which, does)) = fixes {
+            let key = self.page_key(Act::SendFixes);
+            let sends = key.map_or(String::new(), |key| format!(" · {key} {does}"));
+            let fixes = fixes_words(n);
+            notes.insert(0, (format!("{fixes} {which}{sends}"), Role::Hint));
         }
         let stops = holds || matches!(sheet.headline, Headline::Failing(_));
         let all = (stops && !self.is_reading())
@@ -1079,10 +1084,15 @@ impl App {
             .collect();
         let (left, waiting) = (sheet.open(), sheet.to_send.len());
         if left == 0 || asked.is_empty() {
-            let sends = (self.page_key(Act::SendFixes)).filter(|_| waiting > 0);
-            let sends = sends.map_or_else(String::new, |key| {
-                format!(" · {key} sends the {}", fixes_words(waiting))
-            });
+            let sends = match (waiting, sheet.unanswered.len()) {
+                (0, 0) => None,
+                (0, n) => Some(format!("{} with no answer again", fixes_words(n))),
+                (n, _) => Some(fixes_words(n)),
+            };
+            let sends = (sends.zip(self.page_key(Act::SendFixes)))
+                .map_or_else(String::new, |(them, key)| {
+                    format!(" · {key} sends the {them}")
+                });
             return self.message(if left == 0 {
                 format!("nothing is left to decide{sends}")
             } else {
@@ -2265,10 +2275,41 @@ impl App {
         }
         let roots = (overview.sheet.as_ref()).map_or_else(Vec::new, |sheet| sheet.to_send.clone());
         if roots.is_empty() {
-            self.message("no fix waits to be sent");
-            return;
+            return self.ask_to_send_again();
         }
         self.send_fixes(roots);
+    }
+
+    /// `S` with no fix waiting: asks whether to hand those with no answer
+    /// over again. It's a question, as dffy can't tell a session that's at
+    /// work on them from one that closed.
+    fn ask_to_send_again(&mut self) {
+        let sheet = self.overview.as_ref().and_then(|o| o.sheet.as_ref());
+        let roots = sheet.map_or_else(Vec::new, |sheet| sheet.unanswered.clone());
+        if roots.is_empty() {
+            return self.message("no fix waits to be sent");
+        }
+        if let Some(why) = self.cant_fix() {
+            return self.message(why);
+        }
+        let question = format!(
+            "send {} with no answer to {} again? enter sends · esc: no",
+            fixes_words(roots.len()),
+            self.whom()
+        );
+        self.ask_user(question, Confirmed::SendAgain(roots), NOTHING_SENT);
+    }
+
+    /// `enter` to [`App::ask_to_send_again`]'s question, asked of the threads
+    /// `asked`: hands them over, or asks again where others have no answer
+    /// by now.
+    pub(super) fn send_again(&mut self, asked: Vec<String>) {
+        let sheet = self.overview.as_ref().and_then(|o| o.sheet.as_ref());
+        if sheet.is_some_and(|sheet| sheet.unanswered == asked) {
+            self.send_fixes(asked);
+        } else {
+            self.ask_to_send_again();
+        }
     }
 
     /// The threads of `reached` reached whom it says: the decisions they fix

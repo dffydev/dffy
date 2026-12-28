@@ -427,6 +427,9 @@ pub(crate) struct Sheet {
     /// The threads of the fixes not handed over yet, by their first
     /// comments, of those that aren't resolved.
     pub to_send: Vec<String>,
+    /// So too those of the fixes that were handed over and have no answer:
+    /// whoever has them is at work, or closed before they were done.
+    pub unanswered: Vec<String>,
 }
 
 /// What the page knows besides the decisions.
@@ -611,7 +614,10 @@ pub(super) fn sheet(
     decisions.retain(|of| !(of.unsaid && of.state == State::Accepted));
     kind::sort(&mut decisions);
     let left = decisions.iter().filter(|of| of.is_left()).count();
-    let to_send = unsent(&decisions, around.comments);
+    let to_send = open_fixes(&decisions, around.comments, |_, sent| sent.is_none());
+    let unanswered = open_fixes(&decisions, around.comments, |of, sent| {
+        sent.is_some() && of.answered.is_empty()
+    });
     let since = raised.and(settled).map(|settled| settled.files);
     let earlier = summary.map_or(&[][..], Summary::gone).iter();
     let earlier = earlier.map(|raised| settle::as_raised((raised, false)));
@@ -681,6 +687,7 @@ pub(super) fn sheet(
         decisions,
         gone,
         to_send,
+        unanswered,
     }
 }
 
@@ -762,15 +769,22 @@ fn is_answered(root: &str, comments: Option<&Comments>) -> bool {
     resolved || replies.any(|of| !of.author.is_empty() && of.reference.is_some())
 }
 
-/// The threads of `decisions` to fix that aren't handed over or resolved.
-fn unsent(decisions: &[Decision], comments: Option<&Comments>) -> Vec<String> {
+/// The threads of `decisions` to fix that aren't resolved and that `which`
+/// says, by whom they were handed to.
+fn open_fixes(
+    decisions: &[Decision],
+    comments: Option<&Comments>,
+    which: impl Fn(&Decision, Option<&Sent>) -> bool,
+) -> Vec<String> {
     let open = |root: &str| {
         let thread = comments.map(|comments| comments.thread(root));
         thread.is_none_or(|thread| thread.first().is_some_and(|first| !first.resolved))
     };
     (decisions.iter())
         .filter_map(|decision| match &decision.state {
-            State::Fixing(root, None) if open(root) => Some(root.clone()),
+            State::Fixing(root, sent) if which(decision, sent.as_ref()) && open(root) => {
+                Some(root.clone())
+            }
             _ => None,
         })
         .collect()

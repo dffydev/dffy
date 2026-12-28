@@ -175,7 +175,7 @@ actions! {
     AskAboutDecision Overview "ask_about_decision" "ask your agent" "on the overview: ask your agent about the decision selected (experimental, see agent)",
     SuggestFix Overview "suggest_fix" "suggest a fix" "on the overview of a review not checked out: your agent drafts a fix for the decision",
     UndoDecision Overview "undo_decision" "undo decision" "on the overview: undo what you did about the decision selected, or having them all fixed",
-    SendFixes Overview "send_fixes" "send fixes now" "on the overview: hand every fix not yet handed over to a coding agent",
+    SendFixes Overview "send_fixes" "send fixes now" "on the overview: hand every fix not yet handed over to a coding agent, or with none, ask to hand those with no answer over again",
     ShowDetails Overview "show_details" "overview details" "on the overview: show its details, or what's to decide again",
     ScrollProofDown Overview "scroll_proof_down" "scroll its code down" "on the overview: scroll the code of the decision selected down",
     ScrollProofUp Overview "scroll_proof_up" "scroll its code up" "on the overview: scroll the code of the decision selected up",

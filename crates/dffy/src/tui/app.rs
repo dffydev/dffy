@@ -296,13 +296,20 @@ enum Confirmed {
     /// Have all that's left to decide fixed, each by its id and what it
     /// said.
     FixAll(Vec<(String, String)>),
+    /// Hand the fixes with no answer over again, by their threads' first
+    /// comments.
+    SendAgain(Vec<String>),
 }
 
 impl Confirmed {
     /// The key that does it.
     fn yes(&self) -> Key {
         match self {
-            Self::Send { .. } | Self::Read(_) | Self::Explain(_) | Self::FixAll(_) => Key::Enter,
+            Self::Send { .. }
+            | Self::Read(_)
+            | Self::Explain(_)
+            | Self::FixAll(_)
+            | Self::SendAgain(_) => Key::Enter,
             Self::Run(_) | Self::Clear(_) => Key::Char('y'),
         }
     }
@@ -2515,6 +2522,7 @@ impl App {
             Confirmed::Read(asked) => self.run_asked(asked),
             Confirmed::Explain(session) => self.ask_session(session),
             Confirmed::FixAll(asked) => self.fix_all(&asked),
+            Confirmed::SendAgain(roots) => self.send_again(roots),
         }
         None
     }

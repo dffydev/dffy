@@ -83,7 +83,7 @@ keybind = leader:z=toggle_wrap
 | `ask_about_decision` | `A` on the overview |  | On the overview: ask your agent about the decision selected (experimental, see agent) |
 | `suggest_fix` | `F` on the overview |  | On the overview of a review not checked out: your agent drafts a fix for the decision |
 | `undo_decision` | `u` on the overview |  | On the overview: undo what you did about the decision selected, or having them all fixed |
-| `send_fixes` | `S` on the overview |  | On the overview: hand every fix not yet handed over to a coding agent |
+| `send_fixes` | `S` on the overview |  | On the overview: hand every fix not yet handed over to a coding agent, or with none, ask to hand those with no answer over again |
 | `show_details` | `tab` on the overview |  | On the overview: show its details, or what's to decide again |
 | `scroll_proof_down` | `J` on the overview |  | On the overview: scroll the code of the decision selected down |
 | `scroll_proof_up` | `K` on the overview |  | On the overview: scroll the code of the decision selected up |
@@ -320,7 +320,7 @@ On the [overview](viewer.md#the-overview)'s page these keys come first. Most oth
 | `A` | `ask_about_decision` | On the overview: ask your agent about the decision selected (experimental, see agent) |
 | `F` | `suggest_fix` | On the overview of a review not checked out: your agent drafts a fix for the decision |
 | `u` | `undo_decision` | On the overview: undo what you did about the decision selected, or having them all fixed |
-| `S` | `send_fixes` | On the overview: hand every fix not yet handed over to a coding agent |
+| `S` | `send_fixes` | On the overview: hand every fix not yet handed over to a coding agent, or with none, ask to hand those with no answer over again |
 | `tab` | `show_details` | On the overview: show its details, or what's to decide again |
 | `J` | `scroll_proof_down` | On the overview: scroll the code of the decision selected down |
 | `K` | `scroll_proof_up` | On the overview: scroll the code of the decision selected up |

@@ -2,6 +2,12 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Fixed
+
+- `S` on the overview sends fixes again that were sent and have no answer, as when the session that had them closed. The top of the page counts them. See [viewer.md](docs/viewer.md#decisions-by-an-agent).
+
 ## 0.15.0 (2026-12-28)
 
 ### Added

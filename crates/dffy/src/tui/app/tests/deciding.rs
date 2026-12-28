@@ -1431,7 +1431,20 @@ fn fixes_with_no_answer_can_be_sent_again() {
     f.press(Key::Enter);
     let again = f.app.take_handoff().expect("handed over again");
     assert_eq!((again.what.roots(), again.to), (sent.clone(), To::Anyone));
-    f.reached(sent);
+    f.app.event(Event::HandedOff {
+        started: Ok("sent 2 threads to codex".to_owned()),
+        left: None,
+        unmarked: None,
+        reached: Some(Reached {
+            to: "codex".to_owned(),
+            roots: sent,
+        }),
+    });
+    f.settle();
+    // Each says whom it was sent to last.
+    f.last_decision();
+    f.has("● sent to codex · ");
+    f.lacks("sent to claude · ");
 
     // Answered while it's asked about, the first isn't sent with the other.
     f.keys("S");

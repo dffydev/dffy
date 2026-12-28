@@ -802,15 +802,11 @@ impl Grouping {
 
     /// The threads of fixes on the diff shown that `names` takes, by the
     /// first comment each had as it was started, were handed over as `sent`
-    /// says: whether the page shows or not. What to keep now, unless
-    /// something else is being kept.
+    /// says, for the first time or again: whether the page shows or not. What
+    /// to keep now, unless something else is being kept.
     pub(crate) fn sent(&mut self, names: impl Fn(&str) -> bool, sent: &Sent) -> Option<Deciding> {
-        let unsent = |mark: &&Mark| {
-            let fix = matches!(&mark.thread, Some((Raise::Fix, root)) if names(root));
-            fix && (mark.sent.is_none() || mark.follow_up.is_some())
-        };
         let marks: Vec<Which> = (self.marks.0.iter())
-            .filter(unsent)
+            .filter(|mark| matches!(&mark.thread, Some((Raise::Fix, root)) if names(root)))
             .filter_map(|mark| {
                 Some(Which {
                     id: mark.id.clone(),

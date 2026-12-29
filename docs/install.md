@@ -78,6 +78,29 @@ claude plugin marketplace add dffydev/dffy
 claude plugin install dffy@dffy
 ```
 
+## Upgrade
+
+dffy itself never goes online, so it doesn't tell you about a new version. `dffy --version` prints yours, and the [latest release](https://github.com/dffydev/dffy/releases/latest) is on GitHub. To hear of new ones, pick **Watch**, **Custom**, then **Releases** there.
+
+Upgrade the way you installed it:
+
+| Installed with | Upgrade with |
+|---|---|
+| Homebrew | `brew update && brew upgrade --cask dffy` |
+| Install script | the script again |
+| `.deb` or `.rpm` | the new release's package, installed the same way |
+| mise | `mise upgrade github:dffydev/dffy` |
+| `cargo install` | the same `cargo install` commands again |
+
+The plugins that come with dffy are upgraded with it, except with `cargo install`, where they have a command of their own. The Claude Code plugin is separate:
+
+```sh
+claude plugin marketplace update dffy
+claude plugin update dffy@dffy
+```
+
+Then run `dffy daemon stop`, and reopen your viewers and Claude Code sessions, as open ones stay on the old version. `dffy doctor` says when dffy and its Claude Code plugin don't fit each other.
+
 ## Shell completions
 
 Homebrew and the `.deb` and `.rpm` packages install them, and each release archive has them in `completions`. Otherwise, `dffy completions <shell>` prints a completion script for `bash`, `zsh`, `fish`, `elvish` or `powershell`:

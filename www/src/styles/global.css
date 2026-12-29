@@ -39,8 +39,6 @@
 :root {
   /* The page is light, whatever the system's setting, until the header's toggle says dark. */
   color-scheme: light;
-  /* The scheme the page is not in, for the surfaces under .opposite. */
-  --opposite: dark;
 
   --sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
   --display: 'Inter Tight', var(--sans);
@@ -56,22 +54,27 @@
 /* The header's toggle. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --opposite: light;
 }
 
-/* A terminal surface, in the scheme the page is not in, like the logo's dark
-   badger on its light tile. The theme's names resolve again at an element that
-   sets its own scheme, so everything in one takes its colors from the same
-   --bg, --text and --line as the page. */
-.opposite,
+/* A terminal surface, dark on either page, like the logo's dark badger on its light
+   tile. The theme's names resolve again at an element that sets its own scheme, so
+   everything in one takes its colors from the same --bg, --text and --line as the
+   page. */
+.terminal,
 pre {
-  color-scheme: var(--opposite);
+  color-scheme: dark;
   color: var(--text);
 }
 
-/* Inside the edge: around it, the ring would be on the page, whose scheme its
+/* On the dark page it's set into the page: darker than it, which also keeps the
+   diff tints of the captured screens, fixed colors, clear of their background. */
+:root[data-theme='dark'] :is(.terminal, pre) {
+  --bg: var(--bg-sunk);
+}
+
+/* Inside the edge: around it, the ring would be on the light page, which its
    color is not for. */
-.opposite:focus-visible,
+.terminal:focus-visible,
 pre:focus-visible {
   outline-offset: -2px;
 }

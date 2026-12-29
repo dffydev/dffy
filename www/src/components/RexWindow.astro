@@ -2,7 +2,7 @@
 // A Rex window as Rex draws one with its sidebar on: the machines and their
 // sessions on the left, the session's panes on the right, without headers,
 // on the background the captures are recorded on. The panes go in the slot as
-// RexPane elements. Whatever holds the window puts it in the opposite scheme,
+// RexPane elements. Whatever holds the window puts it in the dark scheme,
 // since that also draws over it.
 import Icon from './Icon.astro';
 
@@ -80,9 +80,7 @@ const { project = 'limiter', sessions, split = false, sidebar = true, class: cla
     border: 1px solid var(--line-strong);
     border-radius: 14px;
     background: var(--bg);
-    /* The window is in the scheme the page is not, so the soft shadow is the one for a dark
-       window, on the light page. */
-    box-shadow: 0 24px 60px -30px light-dark(rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.28));
+    box-shadow: 0 24px 60px -30px rgb(0 0 0 / 0.28);
     font: 500 13px/1.2 var(--sans);
   }
   .side {

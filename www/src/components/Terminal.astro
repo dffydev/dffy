@@ -54,7 +54,7 @@ const keyLabel = (key: string) => glyphs[key] ?? key.replace(/^ctrl\+/, '⌃');
   aria-label={title}
 >
   <style is:inline set:html={css}></style>
-  <div class:list={['window', 'opposite', bare && 'bare']} tabindex="0">
+  <div class:list={['window', 'terminal', bare && 'bare']} tabindex="0">
     <Frame {...frameProps}>
       <RexPane focused={bare}>
         <div class="screen wide" style={`--cols:${data.wide.cols};--rows:${data.wide.rows}`}>

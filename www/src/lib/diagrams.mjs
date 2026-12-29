@@ -43,7 +43,7 @@ export function mermaidDiagrams() {
         return;
       }
       for (const [ink, name] of Object.entries(inks)) svg = svg.replaceAll(ink, `var(${name})`);
-      ctx.replaceNode(node, { type: 'html', value: `<figure class="diagram opposite">${svg}</figure>` });
+      ctx.replaceNode(node, { type: 'html', value: `<figure class="diagram terminal">${svg}</figure>` });
     },
   };
 }

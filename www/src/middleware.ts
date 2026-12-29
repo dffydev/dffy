@@ -9,7 +9,7 @@ const tag = /(<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|
 
 // Text that is mono already, isn't the page's prose, or can't hold markup.
 const skipped = new Set(['code', 'kbd', 'pre', 'svg', 'textarea', 'title']);
-const skippedClass = /\sclass="(?:[^"]* )?(?:opposite|brand|foot-brand|bar)[ "]/;
+const skippedClass = /\sclass="(?:[^"]* )?(?:terminal|brand|foot-brand|bar)[ "]/;
 
 // The name alone or with the subcommands and flags that plain strings write
 // after it, but not as part of a longer one: dffy-agent, dffy.dev, a path.

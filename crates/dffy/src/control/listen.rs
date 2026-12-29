@@ -147,14 +147,26 @@ pub(crate) enum Told {
     Called,
 }
 
-/// `dffy comments listening`: tells `told` of the session listening with
-/// `key`, which is in `dir`, or where the hook's JSON on stdin says when it's
-/// a `hook`. Nobody may be listening, so a failure is nothing to say.
+/// `dffy comments listening`: [`tell`] with what's on stdin, which is read
+/// for a list of sessions, or when it's a `hook`.
 pub(crate) fn listening(dir: Option<&Path>, key: &str, told: Told, hook: bool) {
+    let input = if hook || told == Told::Called {
+        crate::asked::input()
+    } else {
+        None
+    };
+    tell(dir, key, told, input.as_deref());
+}
+
+/// Tells dffyd `told` of the session listening with `key`. `input` is the
+/// list of sessions for [`Told::Called`]. Otherwise it's a hook's JSON, which
+/// says where the session is unless `dir` does. Nobody may be listening, so a
+/// failure is nothing to say.
+pub(crate) fn tell(dir: Option<&Path>, key: &str, told: Told, input: Option<&[u8]>) {
     let mut params = vec![("key", text(key))];
     match told {
         Told::Edited => params.push(("edited", Value::Bool(true))),
-        Told::Called => match crate::asked::input().and_then(|list| title(&list, key)) {
+        Told::Called => match input.and_then(|list| title(list, key)) {
             Some(title) => params.push(("title", text(title))),
             None => return,
         },
@@ -162,8 +174,7 @@ pub(crate) fn listening(dir: Option<&Path>, key: &str, told: Told, hook: bool) {
             if told == Told::Prompted {
                 params.push(("edited", Value::Bool(false)));
             }
-            let input = if hook { crate::asked::input() } else { None };
-            let input = input.and_then(|input| json::parse(&input).ok());
+            let input = input.and_then(|input| json::parse(input).ok());
             let of = |key| input.as_ref()?.get(key)?.as_str();
             // A subagent may be in a working tree of its own.
             if of("agent_id").is_none() {

@@ -6641,6 +6641,22 @@ impl Sessions {
         cmd
     }
 
+    /// `command` as a shell runs it, with this dffy on PATH.
+    fn sh(&self, dir: &Path, command: &str) -> Command {
+        let dffy = self.bin.path().join("dffy");
+        if !dffy.exists() {
+            std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_dffy"), dffy).expect("link");
+        }
+        let mut sh = Command::new("sh");
+        // The environment of a dffy that isn't the user's, and what it runs.
+        sh.envs((self.dffy(dir, &[]).get_envs()).filter_map(|(key, value)| Some((key, value?))));
+        sh.args(["-c", command])
+            .env("PATH", format!("{}:{TOOLS}", path(&self.bin)))
+            .env("STUB", self.bin.path())
+            .current_dir(dir);
+        sh
+    }
+
     fn view(&self, dir: &Path, args: &[&str]) -> Term {
         let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_dffy"));
         cmd.args(args);
@@ -6829,37 +6845,124 @@ fn the_session_that_made_a_change_explains_it() {
     assert!(term.wait_exit().success());
 }
 
+/// What a Claude Code plugin of dffy's runs, as its files say it.
+struct ClaudePlugin {
+    monitors: &'static str,
+    hooks: &'static str,
+}
+
+/// The plugin as it is, and as it is once it runs `dffy agents claude`, which
+/// has to do the same.
+const CLAUDE_PLUGINS: [ClaudePlugin; 2] = [
+    ClaudePlugin {
+        monitors: include_str!("../../../integrations/claude-code/monitors/monitors.json"),
+        hooks: include_str!("../../../integrations/claude-code/hooks/hooks.json"),
+    },
+    ClaudePlugin {
+        monitors: include_str!("fixtures/claude-code/monitors.json"),
+        hooks: include_str!("fixtures/claude-code/hooks.json"),
+    },
+];
+
+impl ClaudePlugin {
+    fn commands(json: &str) -> Vec<&str> {
+        let after = json.split("\"command\": \"").skip(1);
+        after
+            .map(|rest| rest.split('"').next().expect("its end"))
+            .collect()
+    }
+
+    /// Starts its monitor in `dir`, as a child of this process, which stands
+    /// for Claude Code's.
+    fn listen(&self, sessions: &Sessions, dir: &Path) -> Listening {
+        let command = Self::commands(self.monitors)[0];
+        let mut sh = sessions.sh(dir, command);
+        sh.stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        Listening::of(sh.spawn().expect("sh runs"))
+    }
+
+    /// Runs all it has for `event` in `dir`, with `fields` in its input.
+    #[track_caller]
+    fn hook(&self, sessions: &Sessions, dir: &Path, event: &str, fields: &str) {
+        use std::io::Write as _;
+        let (_, hooks) = (self.hooks.split_once(&format!("\"{event}\": ["))).expect("the event");
+        let hooks = hooks.split("\n    ]").next().expect("its end");
+        for command in Self::commands(hooks) {
+            let mut child = sessions
+                .sh(dir, command)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .expect("sh runs");
+            let mut stdin = child.stdin.take().expect("stdin");
+            // One that reads none of it may have ended.
+            write!(stdin, r#"{{"hook_event_name":"{event}"{fields}}}"#).ok();
+            drop(stdin);
+            let out = child.wait_with_output().expect("ends");
+            assert!(out.status.success(), "{command}: {out:?}");
+            assert!(out.stdout.is_empty(), "{command}: {out:?}");
+        }
+    }
+}
+
 /// The Claude Code plugin's monitor listens for both: run as it's written, its
-/// session can be asked for a walkthrough.
+/// session can be asked for a walkthrough once a hook said that it edited, and
+/// is sent threads.
 #[test]
-fn the_claude_code_plugins_monitor_takes_a_walkthrough() {
-    let monitors = include_str!("../../../integrations/claude-code/monitors/monitors.json");
-    let (_, command) = monitors.split_once("\"command\": \"").expect("a command");
-    let (command, _) = command.split_once('"').expect("its end");
+fn the_claude_code_plugins_monitor_takes_threads_and_a_walkthrough() {
+    for plugin in CLAUDE_PLUGINS {
+        let repo = repo();
+        let dir = repo.path();
+        let sessions = Sessions::new();
+        let claude = plugin.listen(&sessions, dir);
+        let mut term = sessions.view(dir, &[]);
+        term.wait_for("the diffs", |t| t.contains("More."));
+        term.send(":");
+        term.wait_for("who explains it", |t| {
+            plugin.hook(&sessions, dir, "PostToolUse", "");
+            t.contains(" `  has claude, who edited here, explain it")
+        });
+        assert_eq!(claude.lines(), Vec::<String>::new());
+        term.send("`");
+        status_shows(&mut term, "ask claude to explain this change? enter asks");
+        term.send("\r");
+        assert!(claude.line(1).starts_with("Explain the change dffy shows "));
+        term.send("q");
+        write_thread(&mut term, "Spell it out");
+        term.send("f");
+        assert!(claude.line(2).starts_with("Address dffy review thread "));
+        status_shows(&mut term, "sent the thread to claude");
+        assert!(!sessions.bin.path().join("prompt").exists());
+        term.send("q");
+        assert!(term.wait_exit().success());
+    }
+}
+
+/// `dffy agents claude listen` keeps its warnings to itself, as Claude Code
+/// takes a monitor's stderr for something to react to.
+#[test]
+fn the_claude_code_listener_says_nothing_of_its_own() {
     let repo = repo();
     let dir = repo.path();
     let sessions = Sessions::new();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_dffy"), sessions.bin.path().join("dffy"))
-        .expect("link");
-    let mut sh = Command::new("sh");
-    // The environment of a dffy that isn't the user's, and what it runs.
-    sh.envs((sessions.dffy(dir, &[]).get_envs()).filter_map(|(key, value)| Some((key, value?))));
-    sh.args(["-c", command])
-        .env("PATH", format!("{}:{TOOLS}", path(&sessions.bin)))
-        .current_dir(dir)
+    let config = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir(config.path().join("dffy")).expect("mkdir");
+    std::fs::write(config.path().join("dffy/config"), "no-such = 1\n").expect("write");
+    let said = config.path().join("stderr");
+    let child = sessions
+        .dffy(dir, &["agents", "claude", "listen"])
+        .env("XDG_CONFIG_HOME", config.path())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
-    let claude = Listening::of(sh.spawn().expect("sh runs"));
+        .stderr(std::fs::File::create(&said).expect("create"))
+        .spawn();
+    let claude = Listening::of(child.expect("dffy agents claude listen runs"));
     let mut term = sessions.view(dir, &[]);
-    term.wait_for("the diffs", |t| t.contains("More."));
-    term.send(":");
-    let key = std::process::id().to_string();
-    term.wait_for("who explains it", |t| {
-        sessions.edited(dir, &key);
-        t.contains(" `  has claude, who edited here, explain it")
-    });
+    write_thread(&mut term, "Spell it out");
+    panel_says(&mut term, "Send open threads to claude");
     assert_eq!(claude.lines(), Vec::<String>::new());
-    term.send("qq");
+    assert_eq!(std::fs::read_to_string(&said).expect("read"), "");
+    term.send("q");
     assert!(term.wait_exit().success());
 }
 
@@ -6929,75 +7032,49 @@ fn a_session_gets_nothing_from_another_worktrees_viewer() {
 /// so. What a subagent does elsewhere doesn't move it.
 #[test]
 fn a_session_is_sent_threads_where_it_moved_to() {
-    let hooks = include_str!("../../../integrations/claude-code/hooks/hooks.json");
-    let line_with = |flag: &str| {
-        let mut lines = hooks.lines().filter(|l| l.contains("comments listening"));
-        let line = lines.find(|l| l.contains(flag)).expect("a hook");
-        let (_, command) = line.split_once("\"command\": \"").expect("a command");
-        command.split('"').next().expect("its end").to_owned()
-    };
-    let [moved, titled, prompted] = ["--moved", "--sessions", "$PPID --hook"].map(line_with);
-    let repo = repo();
-    let dir = repo.path();
-    let elsewhere = tempfile::tempdir().expect("tempdir");
-    let sessions = Sessions::new();
-    let bin = sessions.bin.path();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_dffy"), bin.join("dffy")).expect("link");
-    std::os::unix::fs::symlink(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stubs/claude-agents.sh"),
-        bin.join("claude"),
-    )
-    .expect("link");
-    let key = std::process::id().to_string();
-    std::fs::write(
-        bin.join("agents.json"),
-        format!(r#"[{{"id":"a","name":"Another"}},{{"pid":{key},"name":"Baby registry"}}]"#),
-    )
-    .expect("write");
-    let hook = |command: &str, input: String| {
-        use std::io::Write as _;
-        let mut sh = Command::new("sh");
-        let env = sessions.dffy(dir, &[]);
-        sh.envs((env.get_envs()).filter_map(|(key, value)| Some((key, value?))));
-        let mut child = sh
-            .args(["-c", command])
-            .env("PATH", format!("{}:{TOOLS}", path(&sessions.bin)))
-            .env("STUB", bin)
-            .current_dir(elsewhere.path())
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .expect("sh runs");
-        let mut stdin = child.stdin.take().expect("stdin");
-        // One that reads none of it may have ended.
-        stdin.write_all(input.as_bytes()).ok();
-        drop(stdin);
-        assert!(child.wait().expect("ends").success());
-    };
-    let session = sessions.listen(elsewhere.path(), &key);
-    let mut term = sessions.view(dir, &[]);
-    write_thread(&mut term, "Spell it out");
-    term.send(" ");
-    // It's known to be here once it listens.
-    term.wait_for("the session", |t| {
-        hook(&moved, format!(r#"{{"cwd":"{}"}}"#, dir.display()));
-        hook(&titled, String::new());
-        t.contains(&format!("Send open threads to {key} · Baby registry"))
-    });
-    let away = elsewhere.path().display();
-    hook(&prompted, format!(r#"{{"cwd":"{away}","agent_id":"a1"}}"#));
-    hook(&moved, format!(r#"{{"cwd":"{away}","agent_id":"a1"}}"#));
-    term.send("\x1b");
-    term.send("f");
-    assert!(session.line(1).starts_with("Address dffy review thread "));
-    status_shows(
-        &mut term,
-        &format!("sent the thread to {key} · Baby registry"),
-    );
-    assert!(!sessions.started(), "an agent started");
-    hook(&prompted, format!(r#"{{"cwd":"{away}"}}"#));
-    panel_says(&mut term, "Fix with agent");
-    term.send("q");
-    assert!(term.wait_exit().success());
+    for plugin in CLAUDE_PLUGINS {
+        let repo = repo();
+        let dir = repo.path();
+        let elsewhere = tempfile::tempdir().expect("tempdir");
+        let sessions = Sessions::new();
+        let bin = sessions.bin.path();
+        std::os::unix::fs::symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stubs/claude-agents.sh"),
+            bin.join("claude"),
+        )
+        .expect("link");
+        let key = std::process::id().to_string();
+        std::fs::write(
+            bin.join("agents.json"),
+            format!(r#"[{{"id":"a","name":"Another"}},{{"pid":{key},"name":"Baby registry"}}]"#),
+        )
+        .expect("write");
+        let hook =
+            |event: &str, fields: &str| plugin.hook(&sessions, elsewhere.path(), event, fields);
+        let session = plugin.listen(&sessions, elsewhere.path());
+        let mut term = sessions.view(dir, &[]);
+        write_thread(&mut term, "Spell it out");
+        term.send(" ");
+        // It's known to be here once it listens.
+        term.wait_for("the session", |t| {
+            hook("CwdChanged", &format!(r#","cwd":"{}""#, dir.display()));
+            hook("Stop", "");
+            t.contains("Send open threads to claude · Baby registry")
+        });
+        let away = format!(r#","cwd":"{}""#, elsewhere.path().display());
+        let subagents = format!(r#"{away},"agent_id":"a1""#);
+        hook("UserPromptSubmit", &subagents);
+        hook("CwdChanged", &subagents);
+        term.send("\x1b");
+        term.send("f");
+        assert!(session.line(1).starts_with("Address dffy review thread "));
+        status_shows(&mut term, "sent the thread to claude · Baby registry");
+        assert!(!sessions.started(), "an agent started");
+        hook("UserPromptSubmit", &away);
+        panel_says(&mut term, "Fix with agent");
+        term.send("q");
+        assert!(term.wait_exit().success());
+    }
 }
 
 /// Two viewers in one working tree hold the same session, and each hands

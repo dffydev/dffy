@@ -163,6 +163,39 @@ fn asked_is_handed_over_by_the_claude_code_plugin() {
     assert_eq!(f.texts(), ["Add a \"--quiet\" flag"]);
 }
 
+/// `dffy agents claude hook` keeps a prompt as the plugin's own line does,
+/// and tells the session what the plugin tells it. It says nothing else,
+/// whatever it's given: what a prompt's hook prints reaches Claude.
+#[test]
+fn asked_is_handed_over_by_the_claude_code_hook() {
+    let f = Fixture::new();
+    let repo = f.path("repo");
+    let config = f.path("home/.config/dffy/config");
+    std::fs::write(&config, "no-such = 1\n").expect("write");
+    let hook = |input: &str| f.dffy("none", &["agents", "claude", "hook"], input);
+    let event = |name: &str| hook_input(&repo, "fix it").replace("UserPromptSubmit", name);
+    let subagents = hook_input(&repo, "fix it").replace("\"cwd\"", "\"agent_id\": \"a1\", \"cwd\"");
+    for input in ["", "{\"prompt\":", "{}", &subagents] {
+        assert_silent(&hook(input));
+    }
+    for name in ["CwdChanged", "PostToolUse", "Stop", "NoSuchEvent"] {
+        assert_silent(&hook(&event(name)));
+    }
+    let told = hook(&event("SessionStart"));
+    assert!(told.status.success(), "{told:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&told.stdout),
+        include_str!("../../../integrations/claude-code/hooks/session-start.json")
+    );
+    assert!(!f.file().exists());
+
+    assert_silent(&hook(&hook_input(&repo, "Add a flag")));
+    assert_eq!(f.texts(), ["Add a flag"]);
+    std::fs::write(&config, "keep-prompts = false\n").expect("write");
+    assert_silent(&hook(&hook_input(&repo, "and test it")));
+    assert_eq!(f.texts(), ["Add a flag"]);
+}
+
 #[test]
 fn asked_lists_what_is_kept_and_deletes_it() {
     let f = Fixture::new();

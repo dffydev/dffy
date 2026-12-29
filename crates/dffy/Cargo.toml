@@ -21,7 +21,15 @@ clap_mangen = "0.3.3"
 dffy-core = { version = "0.15.1", path = "../dffy-core" }
 dffy-graph = { version = "0.15.1", path = "../dffy-graph" }
 pulldown-cmark = { version = "0.13.6", default-features = false }
-rustix = { version = "1.1.6", features = ["termios", "fs", "event", "net", "pipe", "process"] }
+rustix = { version = "1.1.6", features = [
+  "termios",
+  "fs",
+  "event",
+  "net",
+  "pipe",
+  "process",
+  "stdio",
+] }
 signal-hook = "0.4.6"
 unicode-width = "0.2.3"
 

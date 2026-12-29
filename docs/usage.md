@@ -29,6 +29,7 @@ dffy <review-command> [<number>]    # e.g. dffy pr, with a review plugin set
 dffy mcp
 dffy ctl views | open <path>[:<line>[:old]] | focus <id> | selection | state | comment <path>:<line> <text> | apply-suggestion <id> | schema
 dffy agents setup [--agent <agent>] [--project] [--dry-run] [--force] | agents status|remove [--agent <agent>] [--project] | agents show
+dffy agents claude listen|hook
 dffy rex install|status|remove
 dffy checkpoint
 dffy themes | doctor [--json | --verbose] | daemon status|stop [--all] | completions <shell>

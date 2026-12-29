@@ -7,6 +7,8 @@
 //! Amp read `.agents/skills`. Only a `dffy/SKILL.md` carrying [`MARKER`] is
 //! dffy's to update or remove.
 
+pub(crate) mod claude;
+
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -205,6 +207,7 @@ pub(crate) fn run(dir: Option<&Path>, action: &AgentsAction) -> Result<ExitCode,
         }
         | AgentsAction::Remove { at, dry_run, json } => (at, *dry_run, *json),
         AgentsAction::Status { at, json } => (at, false, *json),
+        AgentsAction::Claude { .. } => unreachable!("run before the config's warnings are said"),
     };
     let home = std::env::var_os("HOME")
         .filter(|h| !h.is_empty())

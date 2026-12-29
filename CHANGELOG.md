@@ -2,6 +2,13 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Added
+
+- `dffy agents claude listen` and `dffy agents claude hook` do all that a Claude Code plugin's monitor and hooks need. See [agents.md](docs/agents.md#in-a-plugin-of-your-own).
+- `dffy doctor` says when dffy's Claude Code plugin is too old for your dffy, or needs a newer one. See [troubleshooting.md](docs/troubleshooting.md#dffy-doctor).
+
 ## 0.15.1 (2026-12-28)
 
 ### Fixed

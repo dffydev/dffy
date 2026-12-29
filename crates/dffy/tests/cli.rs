@@ -1706,6 +1706,106 @@ fn doctor_json_and_outside_a_repository() {
     assert!(out.status.success(), "{out:?}");
 }
 
+/// Doctor says when dffy's Claude Code plugin and this dffy don't go
+/// together, by the commands the installed plugin runs.
+#[test]
+fn doctor_says_when_the_claude_code_plugin_doesnt_fit() {
+    let repo = repo();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bin = tempfile::tempdir().expect("tempdir");
+    std::os::unix::fs::symlink(
+        root.join("tests/fixtures/stubs/claude-agents.sh"),
+        bin.path().join("claude"),
+    )
+    .expect("link");
+    let doctor = |plugins: &str, args: &[&str]| {
+        write(bin.path(), "plugins.json", plugins);
+        let out = dffy_cmd(repo.path(), &[&["--color=never", "doctor"], args].concat())
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.path().display()))
+            .env("STUB", bin.path())
+            .output()
+            .expect("spawn dffy");
+        assert!(out.status.success(), "{out:?}");
+        stdout(&out)
+    };
+    let listed = |path: &Path, enabled: bool| {
+        format!(
+            r#"[{{"id":"other@dffy","version":"1","enabled":true,"installPath":"/no"}},
+                {{"id":"dffy@dffy","version":"976b4f3","enabled":{enabled},"installPath":"{}"}}]"#,
+            path.display()
+        )
+    };
+    let plugin = |monitor: &str, hook: &str| {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (file, command) in [
+            ("monitors/monitors.json", monitor),
+            ("hooks/hooks.json", hook),
+        ] {
+            write(dir.path(), file, &format!(r#"[{{"command":"{command}"}}]"#));
+        }
+        dir
+    };
+    let next = tempfile::tempdir().expect("tempdir");
+    write(
+        next.path(),
+        "monitors/monitors.json",
+        include_str!("fixtures/claude-code/monitors.json"),
+    );
+    write(
+        next.path(),
+        "hooks/hooks.json",
+        include_str!("fixtures/claude-code/hooks.json"),
+    );
+    let old = plugin(
+        "exec dffy comments listen --as claude --key $PPID 2>/dev/null",
+        "dffy comments listening --key $PPID >/dev/null 2>&1 || true",
+    );
+    let newer = plugin(
+        "exec dffy agents claude listen",
+        "FOO=1 dffy agents claude greet --key 1; true",
+    );
+    let ignored = listed(next.path(), true)
+        .replace("\"976b4f3\"", "\"976b4f3\",\"errors\":[\"it's ignored\"]");
+    let today = root.join("../../integrations/claude-code");
+    for (plugins, row) in [
+        (listed(&today, true), "✓ claude       plugin 976b4f3\n"),
+        (listed(next.path(), true), "✓ claude       plugin 976b4f3\n"),
+        (
+            listed(old.path(), true),
+            "! claude       plugin 976b4f3 is older than this dffy\n      \
+             hint: run claude plugin update dffy@dffy, then start new sessions\n",
+        ),
+        (
+            listed(newer.path(), true),
+            "! claude       plugin 976b4f3 needs a newer dffy, with dffy agents claude greet\n      \
+             hint: update dffy, then run dffy daemon stop and start new sessions\n",
+        ),
+        (
+            listed(old.path(), false),
+            "· claude       plugin 976b4f3 is disabled\n",
+        ),
+        (
+            listed(Path::new("/no/such"), true),
+            "! claude       plugin 976b4f3: can't read /no/such/monitors/",
+        ),
+        (ignored, "! claude       plugin 976b4f3: it's ignored\n"),
+        ("[]".to_owned(), "· claude       plugin not installed\n"),
+    ] {
+        let text = doctor(&plugins, &[]);
+        assert!(text.contains(&format!("\n  {row}")), "no {row}in {text}");
+    }
+    let json = doctor(&listed(newer.path(), true), &["--json"]);
+    assert!(
+        json.contains(&format!(
+            r#""claude_plugins":[{{"id":"dffy@dffy","version":"976b4f3","path":"{}","enabled":true,"status":"newer","lacks":"dffy agents claude greet","error":null}}]"#,
+            newer.path().display()
+        )),
+        "{json}"
+    );
+    let text = doctor("not JSON", &[]);
+    assert!(!text.contains(" claude  "), "{text}");
+}
+
 /// The review plugin `--review` names is `dffy-review-<name>` in an
 /// absolute PATH directory: a renderer of that name isn't it, and neither
 /// is one in a relative directory.

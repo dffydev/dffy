@@ -49,8 +49,8 @@ use dffy_core::git;
 use dffy_core::highlight::Registry;
 
 use cli::{
-    AskedAction, BranchArgs, Cli, Command, CommentsAction, CommentsArgs, CommonArgs, DaemonAction,
-    DiffArgs, ShowArgs, Takes, ViewArgs,
+    AgentsAction, AskedAction, BranchArgs, ClaudeAction, Cli, Command, CommentsAction,
+    CommentsArgs, CommonArgs, DaemonAction, DiffArgs, ShowArgs, Takes, ViewArgs,
 };
 use config::{Config, DefaultDiff, Indicators, ModifiedLines, Paging, View, Warning};
 use output::{Output, Term};
@@ -464,11 +464,13 @@ fn print_fatal(ctx: &Ctx, message: &str, hint: Option<&str>) {
     print_err(ctx, &c);
 }
 
-/// Runs `dffy comments listening` or `dffy asked add`, if `cli` is one: an
-/// agent's hook, which says nothing, the config's warnings included.
+/// Runs `dffy comments listening`, `dffy asked add` or `dffy agents claude`,
+/// if `cli` is one: what an agent's integration runs, which doesn't say what's
+/// wrong, the config's warnings included.
 fn report(cli: &Cli, config: &Config) -> bool {
     use crate::control::listen::Told;
 
+    let dir = cli.global.dir.as_deref();
     match &cli.command {
         Some(Command::Comments(CommentsArgs {
             action:
@@ -487,11 +489,21 @@ fn report(cli: &Cli, config: &Config) -> bool {
                 (.., true) => Told::Called,
                 _ => Told::Prompted,
             };
-            control::listen::listening(cli.global.dir.as_deref(), key, told, *hook);
+            control::listen::listening(dir, key, told, *hook);
         }
         Some(Command::Asked {
             action: Some(AskedAction::Add { name }),
-        }) => asked::hear(cli.global.dir.as_deref(), name, config.keep_prompts),
+        }) => {
+            if let Some(input) = asked::input() {
+                asked::hear(dir, name, &input, config.keep_prompts);
+            }
+        }
+        Some(Command::Agents {
+            action: AgentsAction::Claude { action },
+        }) => match action {
+            ClaudeAction::Listen => agents::claude::listen(dir),
+            ClaudeAction::Hook => agents::claude::hook(dir, config.keep_prompts),
+        },
         _ => return false,
     }
     true

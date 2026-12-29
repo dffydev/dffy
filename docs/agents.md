@@ -67,6 +67,27 @@ Prompts can hold secrets. They stay on this machine, in the git directory, for 3
 
 `dffy asked rm --all` deletes them. To turn this off, set `keep-prompts = false` in the [config file](config.md).
 
-After you upgrade dffy, run `claude plugin update dffy@dffy` and `dffy daemon stop`, and reopen your viewers and sessions. A session that started with an older plugin takes threads, but may show without its title, and may not be one you can ask to explain its change. To turn the plugin off, run `claude plugin disable dffy@dffy`. To remove it, run `claude plugin uninstall dffy@dffy`.
+After you upgrade dffy, run `claude plugin update dffy@dffy` and `dffy daemon stop`, and reopen your viewers and sessions. A session that started with an older plugin takes threads, but may show without its title, and may not be one you can ask to explain its change. `dffy doctor` says when the plugin is too old for your dffy, or needs a newer one. To turn the plugin off, run `claude plugin disable dffy@dffy`. To remove it, run `claude plugin uninstall dffy@dffy`.
+
+### In a plugin of your own
+
+A Claude Code plugin can hand all of this to dffy with two commands. Start each with `exec`, as dffy names the session by the process that started it, which has to be Claude Code's.
+
+| Command | What it does |
+|---|---|
+| `exec dffy agents claude listen` | For a monitor. Prints what [`dffy comments listen`](comments.md#listening-dffy-comments-listen) does, requests to explain a change included, and ends when it does. It prints no warnings. |
+| `exec dffy agents claude hook` | For hooks. Reads the event from the hook's JSON on stdin, and always exits 0. |
+
+| Event | What `hook` does |
+|---|---|
+| `SessionStart` | Prints what tells the session how to take a hand-over. It prints nothing for the others. |
+| `UserPromptSubmit` | Tells dffy that the session was prompted, where it is and its title, and keeps the prompt ([asked.md](asked.md)). |
+| `PostToolUse` | Tells dffy that the session edited a file, and its title. Match only the tools that edit. |
+| `CwdChanged` | Tells dffy where the session is. Don't make it `async`: of two quick changes, the last has to be told last. |
+| `Stop` | Tells dffy the session's title. |
+
+The title comes from `claude agents --json`.
+
+### Other agents
 
 Other agents that can run a command in the background can listen the same way. `dffy agents show` tells them how.

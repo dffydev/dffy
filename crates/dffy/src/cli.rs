@@ -754,6 +754,19 @@ pub(crate) enum AgentsAction {
     },
     /// Print the guide the skill points agents to: how to work with this dffy
     Show,
+    /// What dffy's Claude Code plugin runs, for the Claude Code process that starts it
+    Claude {
+        #[command(subcommand)]
+        action: ClaudeAction,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub(crate) enum ClaudeAction {
+    /// Print a line for each hand-over from a viewer to this session, until the session ends; warns of nothing
+    Listen,
+    /// Take the JSON a hook gets on stdin, and do what its event is for; never fails
+    Hook,
 }
 
 /// Where `dffy agents` looks.

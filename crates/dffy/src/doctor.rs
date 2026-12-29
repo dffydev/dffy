@@ -17,6 +17,7 @@ use dffy_core::git::{self, ChangeSet, FileChange, Head, Repo, Revisions, Status}
 use dffy_core::view::Staging;
 
 use crate::Ctx;
+use crate::agents::claude::{Fit, Plugin};
 use crate::agents::{Place, State};
 use crate::daemon::protocol::{self, VERSION};
 use crate::render::{Canvas, escape, escape_lines, thousands};
@@ -82,6 +83,9 @@ pub(crate) struct Facts {
     /// dffy's skill in each place agents read skills from: the home
     /// directory's, then the repository's that hold one.
     pub skills: Vec<SkillFacts>,
+    /// dffy's Claude Code plugin in each scope it's installed in; `None`
+    /// without a Claude Code to say.
+    pub claude_plugins: Option<Vec<Plugin>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +173,8 @@ pub(crate) struct CacheUsage {
 
 impl Facts {
     pub(crate) fn gather(ctx: &Ctx, dir: Option<&Path>) -> Self {
-        let plugins = plugins(ctx);
+        let start = dir.map_or_else(|| PathBuf::from("."), Path::to_owned);
+        let plugins = plugins(ctx, start.clone());
         let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
         let git = match Command::new("git").arg("--version").output() {
             Ok(out) if out.status.success() => {
@@ -182,7 +187,6 @@ impl Facts {
             context: ctx.context_lines,
             whitespace: ctx.config.whitespace,
         };
-        let start = dir.map_or_else(|| PathBuf::from("."), Path::to_owned);
         let (repo, speed, root) = match measure(&start, &options) {
             Ok((repo, speed, root)) => (Ok(repo), Some(speed), root),
             Err(e) => (Err(e), None, None),
@@ -207,8 +211,7 @@ impl Facts {
             };
             Ok((read("max_user_watches")?, read("max_user_instances")?))
         });
-        let dffyd = crate::daemon::report().map_err(|e| e.to_string());
-        let (review, agent) = plugins();
+        let (review, agent, claude_plugins) = plugins();
         let home = std::env::var_os("HOME")
             .filter(|h| !h.is_empty())
             .map(PathBuf::from);
@@ -225,7 +228,7 @@ impl Facts {
             inotify_used: inotify.is_some().then(inotify_watches_in_use).flatten(),
             watches_needed,
             inotify,
-            dffyd,
+            dffyd: crate::daemon::report().map_err(|e| e.to_string()),
             other_brokers: crate::daemon::other_brokers(),
             term: env("TERM"),
             colorterm: env("COLORTERM"),
@@ -269,6 +272,7 @@ impl Facts {
             renderers: renderers(&ctx.config.render),
             review,
             agent: Some(agent),
+            claude_plugins,
         }
     }
 
@@ -420,6 +424,12 @@ impl Facts {
                         })
                         .collect(),
                 ),
+            ),
+            (
+                "claude_plugins",
+                (self.claude_plugins.as_ref()).map_or(Json::Null, |all| {
+                    Json::Array(all.iter().map(claude_plugin_json).collect())
+                }),
             ),
             ("skills", skills_json(&self.skills)),
             (
@@ -612,6 +622,7 @@ impl Facts {
             if let Some(agent) = &self.agent {
                 self.agent_checks(agent, c);
             }
+            self.claude_plugin_checks(c);
             self.skill_checks(c);
         });
         add(Section::Dffy, &|c| self.broker(c));
@@ -1140,6 +1151,40 @@ impl Facts {
         }
     }
 
+    /// A line per scope dffy's Claude Code plugin is installed in, folded
+    /// into Claude Code's row: whether it goes with this dffy.
+    fn claude_plugin_checks(&self, checks: &mut Vec<Check>) {
+        let Some(plugins) = &self.claude_plugins else {
+            return;
+        };
+        let check =
+            |mark, detail: String| Check::new(mark, "claude plugin", detail).group("claude");
+        if plugins.is_empty() {
+            checks.push(
+                check(Mark::Info, "plugin not installed".to_owned())
+                    .hint("it hands threads to a running session; see docs/agents.md"),
+            );
+        }
+        for plugin in plugins {
+            let named = format!("plugin {}", plugin.version);
+            checks.push(match &plugin.fit {
+                _ if !plugin.enabled => check(Mark::Info, format!("{named} is disabled")),
+                Ok(Fit::Fits) => check(Mark::Ok, named),
+                Ok(Fit::Older) => check(Mark::Warn, format!("{named} is older than this dffy"))
+                    .hint(format!(
+                        "run claude plugin update {}, then start new sessions",
+                        plugin.id
+                    )),
+                Ok(Fit::Newer(command)) => check(
+                    Mark::Warn,
+                    format!("{named} needs a newer dffy, with {command}"),
+                )
+                .hint("update dffy, then run dffy daemon stop and start new sessions"),
+                Err(why) => check(Mark::Warn, format!("{named}: {why}")),
+            });
+        }
+    }
+
     /// A line per skill location: dffy's skill there is current,
     /// outdated, someone else's or missing. The repository's own show
     /// only when there's one.
@@ -1303,11 +1348,15 @@ impl PluginFacts {
     }
 }
 
-/// Starts asking the review plugin the config picks, if any, and the agent
-/// plugin, side by side on threads of their own: their checks wait on
-/// programs of theirs, a few seconds at most, so they run beside dffy's
-/// own and doctor takes the slowest. What's returned waits for them.
-fn plugins(ctx: &Ctx) -> impl FnOnce() -> (Option<ReviewPlugin>, AgentFacts) + use<> {
+/// Starts asking the review plugin the config picks, if any, the agent
+/// plugin, and Claude Code in `dir` for dffy's plugin in it, side by side on
+/// threads of their own: their checks wait on programs of theirs, a few
+/// seconds at most, so they run beside dffy's own and doctor takes the
+/// slowest. What's returned waits for them.
+fn plugins(
+    ctx: &Ctx,
+    dir: PathBuf,
+) -> impl FnOnce() -> (Option<ReviewPlugin>, AgentFacts, Option<Vec<Plugin>>) + use<> {
     fn joined<T>(thread: std::thread::JoinHandle<T>) -> T {
         (thread.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
@@ -1318,7 +1367,8 @@ fn plugins(ctx: &Ctx) -> impl FnOnce() -> (Option<ReviewPlugin>, AgentFacts) + u
     );
     let agent = std::thread::spawn(move || self::agent(agent));
     let review = std::thread::spawn(move || review_plugin(&review, cache.as_ref()));
-    move || (joined(review), joined(agent))
+    let claude = std::thread::spawn(move || crate::agents::claude::plugins(&dir));
+    move || (joined(review), joined(agent), joined(claude))
 }
 
 /// The review plugin `review` picks, asked now, unless the `plugins`
@@ -1447,6 +1497,24 @@ fn skills_json(skills: &[SkillFacts]) -> Json {
             })
             .collect(),
     )
+}
+
+fn claude_plugin_json(plugin: &Plugin) -> Json {
+    let (status, lacks) = match &plugin.fit {
+        Ok(Fit::Fits) => (Json::str("current"), Json::Null),
+        Ok(Fit::Older) => (Json::str("older"), Json::Null),
+        Ok(Fit::Newer(command)) => (Json::str("newer"), Json::str(command)),
+        Err(_) => (Json::Null, Json::Null),
+    };
+    Json::Object(vec![
+        ("id", Json::str(&plugin.id)),
+        ("version", Json::str(&plugin.version)),
+        ("path", Json::path(&plugin.path)),
+        ("enabled", Json::Bool(plugin.enabled)),
+        ("status", status),
+        ("lacks", lacks),
+        ("error", Json::error(plugin.fit.as_ref())),
+    ])
 }
 
 fn agent_json(agent: &AgentFacts) -> Json {
@@ -2056,6 +2124,7 @@ mod tests {
             review: None,
             agent: None,
             skills: Vec::new(),
+            claude_plugins: None,
         }
     }
 

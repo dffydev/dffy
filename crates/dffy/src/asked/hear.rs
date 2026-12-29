@@ -1,6 +1,6 @@
-//! `dffy asked add`: an agent's hook, which hands over what the user just
-//! typed. It runs on every prompt, so it's quick and says nothing, whatever
-//! goes wrong.
+//! What an agent's hook hands over, through `dffy asked add` or a command of
+//! the agent's own: what the user just typed. It runs on every prompt, so
+//! it's quick and says nothing, whatever goes wrong.
 
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::Path;
@@ -20,13 +20,12 @@ const MAX_INPUT: u64 = 4 << 20;
 /// prompt is dffy's.
 const ASK: &str = "DFFY_ASK";
 
-/// Keeps the prompt on stdin, as the user's to `agent`, when `keep` says to:
+/// Keeps the prompt in `input`, as the user's to `agent`, when `keep` says to:
 /// the JSON that hooks get, whose `prompt` it is, and whose `cwd` is where
 /// it was typed, unless `dir` says.
-pub(crate) fn hear(dir: Option<&Path>, agent: &str, keep: bool) {
-    let input = input();
-    if let Some(input) = input.filter(|_| keep && std::env::var_os(ASK).is_none()) {
-        keep_prompt(dir, agent, &input, SystemTime::now());
+pub(crate) fn hear(dir: Option<&Path>, agent: &str, input: &[u8], keep: bool) {
+    if keep && std::env::var_os(ASK).is_none() {
+        keep_prompt(dir, agent, input, SystemTime::now());
     }
 }
 

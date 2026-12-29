@@ -1,7 +1,0 @@
-[
-  {
-    "name": "dffy",
-    "description": "what dffy hands this session: review threads to address, or its change to explain",
-    "command": "exec dffy agents claude listen"
-  }
-]

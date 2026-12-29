@@ -48,12 +48,14 @@ The skill only tells the agent to run `dffy agents show`, so the guide always ma
 
 dffy's Claude Code plugin makes every Claude Code session listen for threads. When you press `f` or `h` in the viewer, the thread goes to a session already running in the same working tree instead of a new agent ([viewer.md](viewer.md#sending-to-a-running-session)). When you press `` ` ``, the session that edited files there explains its change ([walkthrough.md](walkthrough.md#from-the-session-that-made-the-change)).
 
-To install it, run:
+It needs dffy 0.16.0 or later on `PATH`. To install it, run:
 
 ```sh
 claude plugin marketplace add dffydev/dffy
 claude plugin install dffy@dffy
 ```
+
+If a new session starts by itself with a message that dffy's monitor ended, its `dffy` is missing or older than that: upgrade dffy and start the session again.
 
 Then start a new Claude Code session, in the same working tree as `dffy`, or go there from one with `/cd`: it counts there from its next prompt. A thread you send wakes the session. It edits under its own permission mode, replies as `claude`, and leaves resolving the thread to you.
 

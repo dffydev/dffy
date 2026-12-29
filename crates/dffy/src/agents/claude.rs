@@ -23,8 +23,7 @@ use crate::plugin::json::{self, Value};
 const NAME: &str = "claude";
 
 /// What a session is told as it starts: how to take what [`listen`] prints.
-const SESSION_START: &str =
-    include_str!("../../../../integrations/claude-code/hooks/session-start.json");
+const SESSION_START: &str = include_str!("claude/session-start.json");
 
 /// `dffy agents claude listen`: `dffy comments listen` for the session that
 /// started it, which takes all that dffy can hand over.

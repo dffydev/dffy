@@ -71,7 +71,7 @@ The experimental plugins come with dffy, in the `dffy-plugins` folder beside its
 
 ### Claude Code
 
-dffy's Claude Code plugin makes each session listen for the threads you send from the viewer ([agents.md](agents.md#claude-code)):
+dffy's Claude Code plugin makes each session listen for the threads you send from the viewer ([agents.md](agents.md#claude-code)). It needs dffy 0.16.0 or later:
 
 ```sh
 claude plugin marketplace add dffydev/dffy

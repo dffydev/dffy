@@ -6851,16 +6851,16 @@ struct ClaudePlugin {
     hooks: &'static str,
 }
 
-/// The plugin as it is, and as it is once it runs `dffy agents claude`, which
-/// has to do the same.
+/// The plugin as it is, and as it was until dffy 0.16, which people still
+/// have installed: both do the same.
 const CLAUDE_PLUGINS: [ClaudePlugin; 2] = [
     ClaudePlugin {
         monitors: include_str!("../../../integrations/claude-code/monitors/monitors.json"),
         hooks: include_str!("../../../integrations/claude-code/hooks/hooks.json"),
     },
     ClaudePlugin {
-        monitors: include_str!("fixtures/claude-code/monitors.json"),
-        hooks: include_str!("fixtures/claude-code/hooks.json"),
+        monitors: include_str!("fixtures/claude-code-0.15/monitors.json"),
+        hooks: include_str!("fixtures/claude-code-0.15/hooks.json"),
     },
 ];
 

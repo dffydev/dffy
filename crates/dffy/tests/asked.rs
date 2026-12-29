@@ -10,7 +10,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const HOOKS: &str = include_str!("../../../integrations/claude-code/hooks/hooks.json");
+/// Those of the plugin that ran `dffy asked add` itself.
+const HOOKS: &str = include_str!("fixtures/claude-code-0.15/hooks.json");
 
 /// A repository, with a home directory beside it that's nothing of the
 /// user's.
@@ -163,8 +164,40 @@ fn asked_is_handed_over_by_the_claude_code_plugin() {
     assert_eq!(f.texts(), ["Add a \"--quiet\" flag"]);
 }
 
-/// `dffy agents claude hook` keeps a prompt as the plugin's own line does,
-/// and tells the session what the plugin tells it. It says nothing else,
+/// The plugin as it is has a prompt kept once, by this dffy and by one from
+/// before `dffy agents claude hook`.
+#[test]
+fn asked_is_kept_once_with_the_claude_code_plugin_whatever_the_dffy() {
+    let hooks = include_str!("../../../integrations/claude-code/hooks/hooks.json");
+    let (_, hooks) = (hooks.split_once("\"UserPromptSubmit\": [")).expect("the event");
+    let hooks = hooks.split("\n    ]").next().expect("its end");
+    let today = Path::new(env!("CARGO_BIN_EXE_dffy"));
+    let before =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stubs/dffy-before-0.16.sh");
+    for dffy in [today, &before] {
+        let f = Fixture::new();
+        let bin = f.path("bin");
+        std::fs::create_dir(&bin).expect("mkdir");
+        std::os::unix::fs::symlink(dffy, bin.join("dffy")).expect("link");
+        for rest in hooks.split("\"command\": \"").skip(1) {
+            let command = rest.split('"').next().expect("it ends");
+            let mut shell = Command::new("/bin/sh");
+            shell
+                .args(["-c", command])
+                .current_dir(f.path("none"))
+                .env_clear()
+                .env("HOME", f.path("home"))
+                .env("XDG_RUNTIME_DIR", f.path("home"))
+                .env("DFFY", today)
+                .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+            give(shell, &hook_input(&f.path("repo"), "Add a flag"));
+        }
+        assert_eq!(f.texts(), ["Add a flag"], "{}", dffy.display());
+    }
+}
+
+/// `dffy agents claude hook` keeps a prompt as `dffy asked add` does, and
+/// tells the session how to take a hand-over. It says nothing else,
 /// whatever it's given: what a prompt's hook prints reaches Claude.
 #[test]
 fn asked_is_handed_over_by_the_claude_code_hook() {
@@ -185,7 +218,7 @@ fn asked_is_handed_over_by_the_claude_code_hook() {
     assert!(told.status.success(), "{told:?}");
     assert_eq!(
         String::from_utf8_lossy(&told.stdout),
-        include_str!("../../../integrations/claude-code/hooks/session-start.json")
+        include_str!("../src/agents/claude/session-start.json")
     );
     assert!(!f.file().exists());
 

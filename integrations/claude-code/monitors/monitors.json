@@ -2,6 +2,6 @@
   {
     "name": "dffy",
     "description": "what dffy hands this session: review threads to address, or its change to explain",
-    "command": "case $(dffy comments listen --help 2>/dev/null) in *--takes*) exec dffy comments listen --as claude --key $PPID --takes walkthrough 2>/dev/null;; *--key*) exec dffy comments listen --as claude --key $PPID 2>/dev/null;; *) exec sleep 2147483647;; esac"
+    "command": "exec dffy agents claude listen"
   }
 ]

@@ -2,6 +2,12 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Changed
+
+- dffy's Claude Code plugin needs dffy 0.16.0 or later. With an older one, a new session gets no threads and starts with a turn about the plugin's monitor. See [agents.md](docs/agents.md#claude-code).
+
 ## 0.16.0 (2026-12-29)
 
 ### Added

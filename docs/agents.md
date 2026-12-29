@@ -55,7 +55,7 @@ claude plugin marketplace add dffydev/dffy
 claude plugin install dffy@dffy
 ```
 
-If a new session starts by itself with a message that dffy's monitor ended, its `dffy` is missing or older than that: upgrade dffy and start the session again. Until you upgrade, the session gets no threads, and the prompts you type aren't kept, so dffy can't show them beside a change later.
+If a new session starts by itself with a message that dffy's monitor ended, its `dffy` is missing or older than that: upgrade dffy and start the session again.
 
 Then start a new Claude Code session, in the same working tree as `dffy`, or go there from one with `/cd`: it counts there from its next prompt. A thread you send wakes the session. It edits under its own permission mode, replies as `claude`, and leaves resolving the thread to you.
 

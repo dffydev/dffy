@@ -40,6 +40,11 @@
             "type": "command",
             "command": "exec dffy agents claude hook",
             "async": true
+          },
+          {
+            "type": "command",
+            "command": "exec dffy asked add --as claude",
+            "async": true
           }
         ]
       }

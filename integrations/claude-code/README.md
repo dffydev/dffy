@@ -11,23 +11,22 @@ claude plugin marketplace add dffydev/dffy
 claude plugin install dffy@dffy
 ```
 
-It needs a `dffy` with `dffy comments listen` and `dffy asked` on `PATH`. What a dffy doesn't have, the plugin leaves out. [docs/agents.md](../../docs/agents.md#claude-code) says how to use it and turn it off.
+It needs dffy 0.16.0 or later on `PATH`. [docs/agents.md](../../docs/agents.md#claude-code) says how to use it and turn it off.
 
 | File | What it does |
 |---|---|
-| `monitors/monitors.json` | Runs `dffy comments listen` for the session's life. What it prints wakes the session. |
-| `hooks/hooks.json` | Gives each session `hooks/session-start.json`. Reports each prompt, file edit and change of directory with `dffy comments listening`, and the session's title from `claude agents --json`, so dffy knows where each session is and can tell them apart. Hands dffy each prompt's words with `dffy asked add`. |
-| `hooks/session-start.json` | What a session is told: how to take a hand-over or a request to explain its change, and what not to do. |
+| `monitors/monitors.json` | Runs `dffy agents claude listen` for the session's life. What it prints wakes the session. |
+| `hooks/hooks.json` | Runs `dffy agents claude hook` on each event that dffy hears of. |
+
+What each command does is in dffy ([docs/agents.md](../../docs/agents.md#in-a-plugin-of-your-own)), in `crates/dffy/src/agents/claude.rs`, with what a session is told as it starts beside it.
 
 For whoever changes it:
 
-- Any exit of the monitor's command, 0 included, starts a turn in the session. So without `dffy comments listen` it sleeps, and its stderr is dropped.
-- The monitor is probed by its `--help`, not by a version. A dffy without `comments` reads the words as a diff's arguments and prints that help, so the probe looks for `--takes` in it, and then for `--key`. dffy never sends a request to explain a change to a listener that didn't say it takes one. dffy's tests run the command.
-- `$PPID` is the Claude process for the monitor and the hooks alike, and stays the same through `/clear`. It's written without braces: Claude Code substitutes `${…}` in a monitor's command itself.
-- The hooks but `SessionStart`'s print nothing and always exit 0, whichever dffy runs. What a prompt's hook prints would reach Claude as context. They're `async`, except `CwdChanged`'s: of two quick changes, the last has to be told last.
-- `claude agents --json` lists the running sessions with their `pid` and `name`. No hook's input has the title that Claude Code gives a session, and it comes after the first prompt, so edits and the end of a turn tell it too.
-- An edit doesn't say where the session is, as a subagent may edit in a worktree of its own. A prompt does, through `--hook`, which leaves a subagent's out. A dffy without `--hook` gets the prompt alone.
-- `dffy asked add` reads the hook's JSON on stdin, so it's a hook of its own. dffy's tests run its line from `hooks.json`.
-- `plugin.json` has no `version`, so each commit is one to update to. A version there would hold everyone on their copy until it's changed.
+- Keep the logic in dffy. A new event needs an entry in `hooks.json` with the same command, and an arm in dffy's `hook`. A dffy that doesn't know the event does nothing for it.
+- A command here that the latest release doesn't have breaks the plugin for everyone, as each commit is a version to update to: `plugin.json` has no `version`. Release dffy first. A `version` there would hold everyone on their copy until it's changed.
+- Both commands start with `exec`: dffy names the session by its parent process, which has to be Claude Code's. That stays the same through `/clear`.
+- Any exit of the monitor's command, 0 included, starts a turn in the session. `listen` ends only with the session or on `dffy daemon stop --all`, but a missing dffy, or one older than 0.16.0, ends at once.
+- The hooks are `async`, except two. `SessionStart`'s has to print before the session starts. Of two quick `CwdChanged`, the last has to be told last.
+- dffy's tests run the commands as they're written here, and those of the plugin before dffy 0.16, which people still have installed.
 
-Check it with `claude plugin validate integrations/claude-code` and `claude plugin validate .` at the repository root, which has the marketplace.
+Check it with `claude plugin validate integrations/claude-code` and `claude plugin validate .` at the repository root, which has the marketplace. Try it in a session with `claude --plugin-dir integrations/claude-code`, which takes the place of the installed one there.

@@ -10,7 +10,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const HOOKS: &str = include_str!("../../../integrations/claude-code/hooks/hooks.json");
+/// Those of the plugin that ran `dffy asked add` itself.
+const HOOKS: &str = include_str!("fixtures/claude-code-0.15/hooks.json");
 
 /// A repository, with a home directory beside it that's nothing of the
 /// user's.
@@ -163,8 +164,8 @@ fn asked_is_handed_over_by_the_claude_code_plugin() {
     assert_eq!(f.texts(), ["Add a \"--quiet\" flag"]);
 }
 
-/// `dffy agents claude hook` keeps a prompt as the plugin's own line does,
-/// and tells the session what the plugin tells it. It says nothing else,
+/// `dffy agents claude hook` keeps a prompt as `dffy asked add` does, and
+/// tells the session how to take a hand-over. It says nothing else,
 /// whatever it's given: what a prompt's hook prints reaches Claude.
 #[test]
 fn asked_is_handed_over_by_the_claude_code_hook() {
@@ -185,7 +186,7 @@ fn asked_is_handed_over_by_the_claude_code_hook() {
     assert!(told.status.success(), "{told:?}");
     assert_eq!(
         String::from_utf8_lossy(&told.stdout),
-        include_str!("../../../integrations/claude-code/hooks/session-start.json")
+        include_str!("../src/agents/claude/session-start.json")
     );
     assert!(!f.file().exists());
 

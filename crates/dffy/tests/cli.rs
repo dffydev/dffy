@@ -1745,16 +1745,16 @@ fn doctor_says_when_the_claude_code_plugin_doesnt_fit() {
         }
         dir
     };
-    let next = tempfile::tempdir().expect("tempdir");
+    let before = tempfile::tempdir().expect("tempdir");
     write(
-        next.path(),
+        before.path(),
         "monitors/monitors.json",
-        include_str!("fixtures/claude-code/monitors.json"),
+        include_str!("fixtures/claude-code-0.15/monitors.json"),
     );
     write(
-        next.path(),
+        before.path(),
         "hooks/hooks.json",
-        include_str!("fixtures/claude-code/hooks.json"),
+        include_str!("fixtures/claude-code-0.15/hooks.json"),
     );
     let old = plugin(
         "exec dffy comments listen --as claude --key $PPID 2>/dev/null",
@@ -1764,12 +1764,15 @@ fn doctor_says_when_the_claude_code_plugin_doesnt_fit() {
         "exec dffy agents claude listen",
         "FOO=1 dffy agents claude greet --key 1; true",
     );
-    let ignored = listed(next.path(), true)
-        .replace("\"976b4f3\"", "\"976b4f3\",\"errors\":[\"it's ignored\"]");
     let today = root.join("../../integrations/claude-code");
+    let ignored =
+        listed(&today, true).replace("\"976b4f3\"", "\"976b4f3\",\"errors\":[\"it's ignored\"]");
     for (plugins, row) in [
         (listed(&today, true), "✓ claude       plugin 976b4f3\n"),
-        (listed(next.path(), true), "✓ claude       plugin 976b4f3\n"),
+        (
+            listed(before.path(), true),
+            "✓ claude       plugin 976b4f3\n",
+        ),
         (
             listed(old.path(), true),
             "! claude       plugin 976b4f3 is older than this dffy\n      \

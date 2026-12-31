@@ -1562,6 +1562,7 @@ pub(crate) fn run_pushing(
                                 side: Some(side),
                                 opened: Vec::new(),
                                 folded: Arc::default(),
+                                headed: false,
                                 structural: None,
                             }),
                             Part::Some(shows) => read.reading(shows),
@@ -2559,6 +2560,7 @@ mod tests {
             side: Some(side),
             opened: vec![0],
             folded: Arc::default(),
+            headed: false,
             structural: None,
         };
         let shown = Within::Diff(read, Some(reading));

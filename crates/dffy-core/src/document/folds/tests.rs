@@ -291,6 +291,40 @@ fn one_line_away_from_the_chosen_ones_folds() {
     );
 }
 
+/// A block under a new file's first row is found before the lines of the fold
+/// whose row that is, opened, whether another stays folded or not.
+#[test]
+fn search_finds_a_block_under_an_opened_folds_row_before_its_lines() {
+    for (chosen, shows) in [
+        ("", "[5 v #0 +0 +1 +2 +3 +4"),
+        ("+2", "[2 v #0 +0 +1 +2 [2]"),
+    ] {
+        let mut doc = document(&[("a.txt", "", "x\nx\nx\nx\nx\n")]);
+        let block = Block {
+            id: BlockId(0),
+            at: Attach::Start,
+            text: "x".into(),
+        };
+        doc.set_blocks(0, vec![block], unified);
+        doc.set_lines(0, Some(lines(chosen)), unified);
+        let first = walk(&mut doc, 0, unified)[0];
+        assert!(doc.set_opened(first, true, unified));
+        assert_eq!(rows(&mut doc, 0, unified), shows);
+        let (diff, hidden) = (doc.diff_of(0), doc.hidden_lines(0));
+        let (blocks, reading) = (doc.search_blocks(0), doc.reading_in(0));
+        let found = find(
+            diff.expect("loaded"),
+            hidden.as_deref(),
+            reading.as_ref(),
+            &blocks,
+            &Needle::new("x"),
+            || false,
+        );
+        let first = found.expect("not cancelled").get(0);
+        assert!(matches!(first, Some(Hit::Block(_))), "{shows}: {first:?}");
+    }
+}
+
 /// A run of one changed line, or of blank lines alone, shows beside chosen
 /// ones: a fold would take as much room.
 #[test]

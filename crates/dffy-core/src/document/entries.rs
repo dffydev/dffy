@@ -3064,23 +3064,25 @@ impl<P> Document<P> {
     /// it (see [`find`]): the side read alone, as [`Document::reading_of`]
     /// says, and the hunks opened in place, or else the lines folded, and
     /// the syntax diff's hunks while they show. `None` while every line of
-    /// both sides shows.
+    /// both sides shows, with no opened fold's row above the first.
     ///
     /// [`find`]: super::find
     #[must_use]
     pub fn reading_in(&self, file: usize) -> Option<Reading> {
         let side = self.reading_of(file);
-        let folded = if side.is_some() {
-            Arc::default()
+        let (folded, headed) = if side.is_some() {
+            (Arc::default(), false)
         } else {
             let (loaded, shape) = self.view(file)?;
             let folds = loaded.folds(&shape)?;
-            (!folds.closed.is_empty()).then(|| Arc::clone(&folds.closed))?
+            let headed = folds.headed();
+            (headed || !folds.closed.is_empty()).then(|| (Arc::clone(&folds.closed), headed))?
         };
         Some(Reading {
             side,
             opened: self.opened(file).to_vec(),
             folded,
+            headed,
             structural: self.file(file).and_then(|f| {
                 let hunks = f.shown_structural(self.structural)?;
                 Some((Arc::clone(f.diff()), Arc::clone(hunks)))

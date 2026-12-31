@@ -110,6 +110,9 @@ pub struct Reading {
     /// While both sides show, the lines in each fold: ranges of the old
     /// side's and the new's, in order.
     pub folded: Arc<[[Range<usize>; 2]]>,
+    /// While both sides show, whether the first hunk's lines start in a fold
+    /// opened in place, whose row stays above them.
+    pub headed: bool,
     /// The syntax diff's hunks, which pair the hidden lines the rows stand
     /// for otherwise than the line diff's, with the diff they're of: they
     /// say nothing of the file's next one. `None` while the line diff shows.
@@ -137,6 +140,7 @@ impl PartialEq for Reading {
         self.side == other.side
             && self.opened == other.opened
             && self.folded == other.folded
+            && self.headed == other.headed
             && match (&self.structural, &other.structural) {
                 (Some((_, a)), Some((_, b))) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -279,14 +283,15 @@ pub fn find(
     };
     // Blocks on the whole entry hang under its first row, so they come
     // after its line when it shows one: the first gap's first line, shown,
-    // or a whole added or deleted file's first line.
+    // or a whole added or deleted file's first line, unless an opened fold's
+    // row is above it.
     let gaps = gaps(diff);
     let whole = diff.hunks.len() == 1
         && gaps.iter().all(|g| g.len == 0)
         && (diff.old.is_empty() || diff.new.is_empty());
     let mut lead = match (gaps.first(), hidden) {
         (Some(g), Some(hidden)) if g.len > 0 => !hidden.iter().any(|r| r.contains(&g.new)),
-        (Some(g), _) => g.len == 0 && whole,
+        (Some(g), _) => g.len == 0 && whole && !reading.is_some_and(|r| r.headed),
         (None, _) => false,
     };
     if !lead {

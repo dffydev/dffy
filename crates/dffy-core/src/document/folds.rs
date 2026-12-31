@@ -816,6 +816,11 @@ impl Folds {
         (self.shown == Counts::default()).then_some(first.from)
     }
 
+    /// See [`Reading::headed`].
+    pub(super) fn headed(&self) -> bool {
+        (self.list.first()).is_some_and(|f| f.opened && f.from == (0, 0))
+    }
+
     /// The folds with lines of hunk `hunk`.
     pub(super) fn in_hunk(&self, hunk: usize) -> &[Fold] {
         let from = self.list.partition_point(|f| f.to.0 < hunk);
@@ -1070,6 +1075,7 @@ impl File {
             side: None,
             opened: Vec::new(),
             folded,
+            headed: false,
             structural: None,
         })
     }

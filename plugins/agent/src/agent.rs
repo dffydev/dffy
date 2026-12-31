@@ -267,8 +267,8 @@ pub(crate) struct Agent {
     recipe: Option<&'static Recipe>,
     /// Its program by absolute path, or why there's none.
     program: Result<PathBuf, String>,
-    /// A custom command's arguments, or the model and the effort the config
-    /// names, as the recipe's CLI takes them.
+    /// A custom command's arguments, or for the default agent the model and
+    /// the effort the config names, as the recipe's CLI takes them.
     args: Vec<String>,
     /// Those as the config names them: `sonnet · low`.
     with: Option<String>,
@@ -319,15 +319,24 @@ impl Agents {
     fn find(config: Config) -> Self {
         let custom = (config.agent.as_deref()).filter(|c| c.contains(char::is_whitespace));
         let mut list: Vec<Agent> = custom.map(custom_agent).into_iter().collect();
-        list.extend(RECIPES.iter().map(|recipe| built_in(recipe, &config)));
+        list.extend(RECIPES.iter().map(built_in));
         let handoffs = (HANDOFFS.iter())
             .filter_map(|handoff| Some((handoff, on_path(handoff.name)?)))
             .collect();
-        Self {
+        let mut found = Self {
             list,
             handoffs,
             config,
+        };
+        // A model's name means something to one CLI only, so the others run
+        // with their own.
+        let default = found.default();
+        for agent in &mut found.list {
+            if Some(agent.name) == default {
+                agent.configure(&found.config);
+            }
         }
+        found
     }
 
     /// `initialize`'s `handoffs`: how a thread is handed to each agent
@@ -525,22 +534,13 @@ fn executable(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-fn built_in(recipe: &'static Recipe, config: &Config) -> Agent {
-    let mut args = Vec::new();
-    if let Some(model) = &config.model {
-        args.extend([recipe.model_flag.to_owned(), model.clone()]);
-    }
-    if let Some(effort) = &config.effort {
-        args.extend((recipe.effort)(effort));
-    }
-    let with = [&config.model, &config.effort];
-    let with: Vec<&str> = with.into_iter().flatten().map(String::as_str).collect();
+fn built_in(recipe: &'static Recipe) -> Agent {
     Agent {
         name: recipe.name,
         recipe: Some(recipe),
         program: on_path(recipe.name).ok_or_else(|| "not installed".to_owned()),
-        args,
-        with: (!with.is_empty()).then(|| with.join(" · ")),
+        args: Vec::new(),
+        with: None,
         mark: recipe.mark,
     }
 }
@@ -694,6 +694,22 @@ fn read_stderr(stream: impl Read, logged_out: &[&str]) -> Stderr {
 impl Agent {
     fn ready(&self) -> bool {
         self.program.is_ok()
+    }
+
+    /// Has it run with the model and the effort `config` names, unless it's
+    /// a command of the user's.
+    fn configure(&mut self, config: &Config) {
+        let Some(recipe) = self.recipe else { return };
+        if let Some(model) = &config.model {
+            self.args
+                .extend([recipe.model_flag.to_owned(), model.clone()]);
+        }
+        if let Some(effort) = &config.effort {
+            self.args.extend((recipe.effort)(effort));
+        }
+        let with = [&config.model, &config.effort];
+        let with: Vec<&str> = with.into_iter().flatten().map(String::as_str).collect();
+        self.with = (!with.is_empty()).then(|| with.join(" · "));
     }
 
     fn log_in(&self) -> String {

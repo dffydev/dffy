@@ -998,11 +998,11 @@ fn an_ask_that_waits_is_cancelled() {
     session.close();
 }
 
-/// The model and the effort that dffy's config names go to each agent by its
-/// CLI's flags, and it's said to run with them, but for a command of the
-/// user's.
+/// The model and the effort that dffy's config names go to the default agent
+/// by its CLI's flags, and it's said to run with them. Every other agent runs
+/// as the user has it set up, and so does a command of the user's.
 #[test]
-fn an_agent_runs_with_the_configs_model_and_effort() {
+fn the_default_agent_runs_with_the_configs_model_and_effort() {
     let f = Fixture::new();
     f.claude()
         .codex()
@@ -1016,53 +1016,73 @@ fn an_agent_runs_with_the_configs_model_and_effort() {
         f.put(&format!("stub/{agent}/answer.jsonl"), events);
     }
     f.put("stub/my-agent/answer.txt", "It's fine.\n");
-    let both = json!({"agent": "my-agent --fast", "model": "sonnet", "effort": " low "});
-    let one = json!({"agent": "my-agent --fast", "effort": "low"});
-    for (config, with, args) in [
-        (
-            both,
-            "sonnet · low",
-            [
-                "--model sonnet --effort low",
-                "-m sonnet -c model_reasoning_effort=\"low\"",
-                "--model sonnet --thinking low",
-            ],
-        ),
-        (
-            one,
-            "low",
-            [
-                "--effort low",
-                "-c model_reasoning_effort=\"low\"",
-                "--thinking low",
-            ],
-        ),
-    ] {
+    // Without the settings, what each agent is run with.
+    let plain = json!({"agent": "my-agent --fast"});
+    let custom = json!({"agent": "my-agent --fast", "model": "sonnet", "effort": "low"});
+    let unset = json!({"model": "sonnet", "effort": " low "});
+    let effort = json!({"agent": "claude", "effort": "low"});
+    let codex = json!({"agent": "codex", "model": "sonnet", "effort": "low"});
+    let pi = json!({"agent": "pi", "model": "sonnet", "effort": "low"});
+    let run = |mut config: Value| {
+        config["protocol"] = json!(1);
         let mut session = f.start();
-        let mut params = config;
-        params["protocol"] = json!(1);
-        let (_, init) = session.call("initialize", &params);
-        let init = init.expect("initialized");
-        let listed = init["agents"].as_array().expect("a list").iter();
-        let said: Vec<&Value> = listed.map(|agent| &agent["with"]).collect();
-        let with = json!(with);
-        assert_eq!(said, [&Value::Null, &with, &with, &with]);
-        for (agent, args) in ["claude", "codex", "pi"].into_iter().zip(args) {
-            let params = json!({"agent": agent, "prompt": "Why?", "cwd": f.work()});
-            session.call("ask", &params).1.expect("answered");
-            let ran = lines(&f.read(&format!("stub/{agent}/args"))).join(" ");
-            assert!(ran.contains(args), "{agent}: {ran}");
-        }
-        let params = json!({"agent": "custom", "prompt": "Why?", "cwd": f.work()});
-        session.call("ask", &params).1.expect("answered");
-        assert_eq!(lines(&f.read("stub/my-agent/args")), ["--fast"]);
-        // `doctor` says when a CLI hasn't the flag for that.
-        f.put("stub/claude/unknown", "--effort");
-        let doctor = session.call("doctor", &json!({})).1.expect("checks");
-        let detail = "doesn't know --effort: upgrade claude";
-        assert!(doctor.to_string().contains(detail), "{doctor}");
+        let init = session.call("initialize", &config).1.expect("initialized");
+        let agents = init["agents"].as_array().expect("a list").clone();
+        let ran: Vec<(String, Value, String)> = (agents.iter())
+            .map(|agent| {
+                let name = agent["name"].as_str().expect("a name");
+                let params = json!({"agent": name, "prompt": "Why?", "cwd": f.work()});
+                session.call("ask", &params).1.expect("answered");
+                let stub = if name == "custom" { "my-agent" } else { name };
+                let args = lines(&f.read(&format!("stub/{stub}/args"))).join(" ");
+                (name.to_owned(), agent["with"].clone(), args)
+            })
+            .collect();
         session.close();
+        ran
+    };
+    let plain = run(plain);
+    assert_eq!(
+        plain[0],
+        ("custom".to_owned(), Value::Null, "--fast".to_owned())
+    );
+    assert_eq!(run(custom), plain);
+    for (config, default, with, more) in [
+        (
+            unset,
+            "claude",
+            "sonnet · low",
+            "--model sonnet --effort low",
+        ),
+        (effort, "claude", "low", "--effort low"),
+        (
+            codex,
+            "codex",
+            "sonnet · low",
+            "-m sonnet -c model_reasoning_effort=\"low\"",
+        ),
+        (pi, "pi", "sonnet · low", "--model sonnet --thinking low"),
+    ] {
+        let ran = run(config);
+        assert_eq!(ran.len(), 3);
+        for (ran, plain) in ran.iter().zip(&plain[1..]) {
+            if ran.0 == default {
+                assert_eq!(ran.1, with);
+                assert!(ran.2.contains(more), "{default}: {}", ran.2);
+            } else {
+                assert_eq!(ran, plain, "with {default} the default");
+            }
+        }
     }
+    // `doctor` says when a CLI hasn't the flag for that.
+    f.put("stub/claude/unknown", "--effort");
+    let mut session = f.start();
+    let params = json!({"protocol": 1, "effort": "low"});
+    session.call("initialize", &params).1.expect("initialized");
+    let doctor = session.call("doctor", &json!({})).1.expect("checks");
+    let detail = "doesn't know --effort: upgrade claude";
+    assert!(doctor.to_string().contains(detail), "{doctor}");
+    session.close();
 }
 
 /// Its text blocks join, and a suggestion in them is taken out.

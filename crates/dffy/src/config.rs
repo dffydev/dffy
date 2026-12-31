@@ -337,12 +337,12 @@ pub(crate) const KEYS: &[Key] = &[
     },
     Key {
         name: "agent-model",
-        doc: "Experimental: the model the agent plugin has Claude Code, Codex or Pi use, as its --model takes it (sonnet). Empty leaves it to the agent. The question before a change is read names it.",
+        doc: "Experimental: the model the agent plugin has the default agent use, when that's Claude Code, Codex or Pi, as its --model takes it (sonnet). One you ask by name, as @pi, uses its own. Empty leaves it to the agent. The question before a change is read names it.",
         default: "",
     },
     Key {
         name: "agent-effort",
-        doc: "Experimental: how hard the agent plugin has that model think, in the agent's own word for it (low, medium, high). Empty leaves it to the agent.",
+        doc: "Experimental: how hard the agent plugin has the default agent think, in the agent's own word for it (low, medium, high). Empty leaves it to the agent.",
         default: "",
     },
     Key {

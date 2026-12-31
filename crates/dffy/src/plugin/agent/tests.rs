@@ -166,7 +166,7 @@ fn an_ask_carries_and_reads_what_the_protocol_says() {
         default: false,
         mark: None,
         still: Some("runs your own hooks".to_owned()),
-        with: Some("sonnet · low".to_owned()),
+        with: None,
     };
     let mut expected = vec![Said::Asking(claude)];
     expected.extend(["starting…", "thinking…", "writing…"].map(|p| Said::Progress(p.to_owned())));

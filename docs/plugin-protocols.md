@@ -442,7 +442,7 @@ The protocol is experimental, and changes in place as the review protocol does. 
 
 | Message | Kind | When |
 |---|---|---|
-| `initialize {protocol, client, agent, model, effort}` | request | First. The config's `agent`, `agent-model` and `agent-effort` as they are, those unset left out. An `agent` that's a name picks the default agent, and one with a space is a command of yours. |
+| `initialize {protocol, client, agent, model, effort}` | request | First. The config's `agent`, `agent-model` and `agent-effort` as they are, those unset left out. An `agent` that's a name picks the default agent, and one with a space is a command of yours. `model` and `effort` are for the default agent alone. |
 | `ask {agent, prompt, cwd, beside, untrusted, turns}` | request | An ask on a thread, or [to sum up a change](plugins.md#summing-up-a-change). Its fields are under this table. |
 | `doctor` | request | `dffy doctor`. |
 | `shutdown` | request | On quit. Kills every running ask and answers `null`. |

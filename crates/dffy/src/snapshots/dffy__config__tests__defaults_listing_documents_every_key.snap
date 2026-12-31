@@ -77,10 +77,10 @@ expression: text
 <dim># Experimental: the agent dffy-agent asks about a thread and Fix with agent starts: claude, codex, pi, or a command reading the prompt on stdin. Empty prefers Claude Code. See docs/plugins.md.</>
 <hint>agent</><dim> = </>
 
-<dim># Experimental: the model the agent plugin has Claude Code, Codex or Pi use, as its --model takes it (sonnet). Empty leaves it to the agent. The question before a change is read names it.</>
+<dim># Experimental: the model the agent plugin has the default agent use, when that's Claude Code, Codex or Pi, as its --model takes it (sonnet). One you ask by name, as @pi, uses its own. Empty leaves it to the agent. The question before a change is read names it.</>
 <hint>agent-model</><dim> = </>
 
-<dim># Experimental: how hard the agent plugin has that model think, in the agent's own word for it (low, medium, high). Empty leaves it to the agent.</>
+<dim># Experimental: how hard the agent plugin has the default agent think, in the agent's own word for it (low, medium, high). Empty leaves it to the agent.</>
 <hint>agent-effort</><dim> = </>
 
 <dim># Keep the prompts your coding agent's hooks hand dffy, to show beside the changes, for at most 30 days. false keeps no new prompt and shows none. See docs/asked.md.</>

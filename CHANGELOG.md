@@ -2,6 +2,12 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Changed
+
+- `agent-model` and `agent-effort` go only to the default agent. Another one you ask by name, as with `@pi`, uses its own model and effort. See [plugins.md](docs/plugins.md#agent-plugins).
+
 ## 0.16.1 (2026-12-29)
 
 ### Changed

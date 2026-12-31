@@ -138,7 +138,7 @@ The agent plugin, `dffy-agent`, asks a coding agent you already run about a revi
 
 `dffy-agent` comes with dffy. It needs `claude`, `codex` or `pi` on `PATH` and logged in, and nothing else.
 
-The `agent` setting picks the agent, and `agent-model` and `agent-effort` go to it. For example, to ask Claude Code with Sonnet at low effort:
+The `agent` setting picks the default agent, and `agent-model` and `agent-effort` go to it alone. For example, to ask Claude Code with Sonnet at low effort:
 
 ```
 agent = claude
@@ -146,7 +146,7 @@ agent-model = sonnet
 agent-effort = low
 ```
 
-Without `agent-model` and `agent-effort`, the agent runs as you have it set up. The agent can read and search your code, but it can't write, run arbitrary commands or reach the network. Its recipe, the way dffy-agent runs it, enforces that, not the prompt. Neither the plugin nor the agent writes a file.
+Without `agent-model` and `agent-effort`, the agent runs as you have it set up. So does any other agent you ask by name: here `@pi` in a comment asks Pi with the model Pi is set to. The agent can read and search your code, but it can't write, run arbitrary commands or reach the network. Its recipe, the way dffy-agent runs it, enforces that, not the prompt. Neither the plugin nor the agent writes a file.
 
 [Fix with agent](viewer.md#fixing-with-an-agent) is different: it starts an installed agent on a thread in its normal interactive mode. Claude Code, Codex and Pi get the thread's prompt as their argument, and Amp gets it on the clipboard. It needs the plugin too.
 
@@ -187,7 +187,7 @@ pi --mode json --no-session --tools read,grep,find,ls --no-mcp --no-approve --of
 
 **A command of yours** is an `agent` value with a space. Its first word is a name on `PATH` or an absolute path, and the rest are arguments, split at spaces with no shell. Nothing is enforced: its flags are yours.
 
-`agent-model` and `agent-effort` are passed as they are:
+`agent-model` and `agent-effort` are passed to the default agent as they are:
 
 | Agent | `agent-model = sonnet` | `agent-effort = low` |
 |---|---|---|

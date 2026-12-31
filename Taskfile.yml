@@ -42,6 +42,15 @@ tasks:
       - cargo nextest run --workspace --no-tests=pass
       - cargo test --workspace --doc
 
+  dffy:test:deep:
+    desc: Run the unit and staging tests with many more random cases, before a release
+    cmds:
+      # PROPTEST_CASES replaces a test's own count, a higher one too, so it's
+      # above them all.
+      - PROPTEST_CASES=5000 cargo nextest run --workspace --no-fail-fast -E 'kind(lib) + kind(bin)'
+      # Each case runs git, so fewer.
+      - PROPTEST_CASES=1000 cargo nextest run -p dffy-core --no-fail-fast --test stage
+
   dffy:test:kernel:
     desc: Run the tests against the Linux kernel clone in DFFY_BENCH_REPO
     requires:

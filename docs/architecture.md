@@ -361,6 +361,7 @@ A change that could affect speed or memory is gated against a build of another c
 | `task ci:quick` | `dffy:fmt:check`, `dffy:lint`, `typos`, `dffy:deny`, `dffy:machete`, and marks the pushed commit on GitHub with `gh signoff` as they pass |
 | `task ci:complete` | `ci:quick`, then the tests, the docs and the website, marked the same way. The speed gate is apart |
 | `task dffy:test` | Every test with cargo-nextest, then doctests |
+| `task dffy:test:deep` | The unit and staging tests with many more random cases each. Commit a failing case it adds to `proptest-regressions` with the fix |
 | `task dffy:test:kernel` | The kernel tests, in release mode |
 | `task dffy:bench:compare` | dffy against other diff tools |
 | `task dffy:docs` | Regenerates [keys.md](keys.md) and the settings table in [config.md](config.md) |
@@ -390,6 +391,7 @@ A change that could affect speed or memory is gated against a build of another c
 goreleaser builds the release from `.goreleaser.yaml`: macOS with the native toolchain and Linux through cargo-zigbuild, each for x86_64 and aarch64. Each archive, `dffy_<os>_<arch>.tar.gz`, holds `dffy` and the built-in plugins in its `dffy-plugins` folder. The Homebrew cask `dffy` goes to `dffydev/homebrew-tap` and links only `dffy` into Homebrew's `bin`. dffy finds the folder beside the file the link leads to. The install script and mise install the same archive. dffy looks in that folder before `PATH`, so the plugins that run are the ones released with it.
 
 ```sh
+task dffy:test:deep             # look for rare failures in random cases
 task dffy:bump VERSION=0.3.0    # set the version in every Cargo.toml and Cargo.lock, then commit
 task dffy:snapshot              # build the artifacts locally, no tag, no publish
 task dffy:release TAG=v0.3.0    # sign and push the tag, then publish with goreleaser

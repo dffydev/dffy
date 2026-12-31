@@ -18,7 +18,7 @@ import { renderSiteCss, renderTokensCss } from "./css.ts";
 import { renderGuide } from "./guide.ts";
 import { logoColors, renderIcon, renderLogo, renderTouch } from "./logo.ts";
 import { buildPalette, contrastFailures, renderPaletteJson } from "./palette.ts";
-import { renderGhostty, renderTerminal } from "./theme.ts";
+import { renderGhostty, renderReference, renderTerminal } from "./theme.ts";
 import { appTheme, FLAVORS, loadTokens, type Tokens } from "./tokens.ts";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -38,6 +38,7 @@ function committedOutputs(tokens: Tokens): Record<string, string> {
     "www/src/lib/code-theme-dark.json": renderCodeTheme(tokens, "dark"),
     "crates/dffy/src/theme/dffy.rs": renderAppThemes(tokens),
     "www/capture/terminal.json": renderTerminal(tokens),
+    "design/ports/dffy-theme/palette.json": renderReference(tokens),
     ...Object.fromEntries(
       FLAVORS.flatMap((flavor) =>
         (["dark", "light"] as const).map((scheme) => [

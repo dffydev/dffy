@@ -4,6 +4,7 @@ import { renderAppThemes } from "../src/app.ts";
 import { renderSiteCss } from "../src/css.ts";
 import { logoColors, renderIcon, renderLogo } from "../src/logo.ts";
 import { buildPalette, contrastFailures } from "../src/palette.ts";
+import { renderReference } from "../src/theme.ts";
 import { hexOf, loadTokens, parseTokens, resolved, SHIPPED, THEMES } from "../src/tokens.ts";
 
 const tokens = loadTokens(join(import.meta.dir, "../tokens"));
@@ -68,6 +69,14 @@ test("the app's themes are the shipped themes, on their backgrounds", () => {
   expect(rust).toContain(`name: "dffy-light",\n    bg: "${hexOf(tokens, "bg", SHIPPED.light)}",`);
   expect(rust).toContain(`syntax-comment = italic ${hexOf(tokens, "dim", SHIPPED.light)}\n`);
   expect(rust).toContain(`added-tint = ${hexOf(tokens, "added-bg", SHIPPED.dark)}\n`);
+});
+
+test("the reference palette puts readable text on a search match in both schemes", () => {
+  const reference = JSON.parse(renderReference(tokens));
+  expect(reference["dffy-dark"].colors.match).toBe(hexOf(tokens, "type", SHIPPED.dark));
+  expect(reference["dffy-dark"].colors.on_match).toBe(hexOf(tokens, "bg", SHIPPED.dark));
+  expect(reference["dffy-light"].colors.match).toBe(hexOf(tokens, "match-bg", SHIPPED.light));
+  expect(reference["dffy-light"].colors.on_match).toBe(hexOf(tokens, "text", SHIPPED.light));
 });
 
 test("the gate names a logo whose coat is lost on its tile", () => {

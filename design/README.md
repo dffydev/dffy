@@ -24,6 +24,7 @@ The generator is TypeScript run with Bun, with no dependencies. The PNGs are dra
 | `www/capture/terminal.json` | the terminal the site's mocks and the README's images are recorded in, for each of the two themes |
 | `www/src/lib/code-theme-*.json` | the themes the site's code blocks are highlighted with |
 | `design/ports/ghostty/dffy-*` | the dffy theme for Ghostty |
+| `design/ports/dffy-theme/palette.json` | every flavor's colors, for [dffy-theme](https://github.com/dffydev/dffy-theme) |
 | `design/dist` | the style guide, `palette.json` and `tokens.css` with every theme. Not committed. |
 
 Never edit an output by hand: the next build overwrites it, and `design:check` fails until it
@@ -112,6 +113,11 @@ for changed lines.
 
 The app's themes, the site, its code blocks and the ports in `design/ports` are all renderers of
 it. A new port is one more renderer: the steps are at the top of `theme.ts`.
+
+[dffy-theme](https://github.com/dffydev/dffy-theme) is the public reference: the palette, what each
+color is for, and pictures of both, for people who build themes from it. After a color changes, copy
+`design/ports/dffy-theme/palette.json` over the one there and run `bun build.ts` in it. Renaming a
+role in that file breaks the themes built on it.
 
 ## Tokens
 

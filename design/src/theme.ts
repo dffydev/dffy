@@ -9,7 +9,7 @@
 // 3. Map by what a color is for, not by its name in the tool: a flavor's keyword color is pink
 //    in one and coral in another, and the ANSI order below says which of the sixteen it takes.
 
-import { appTheme, type Flavor, hexOf, type Scheme, SHIPPED, type Tokens } from "./tokens.ts";
+import { appTheme, type Flavor, FLAVORS, hexOf, type Scheme, SHIPPED, type Tokens } from "./tokens.ts";
 
 /** The named colors, the token each one is, and what it is for. */
 export const NAMED = [
@@ -67,6 +67,56 @@ export function renderTerminal(tokens: Tokens): string {
     return { theme: name, bg: colors.background, fg: colors.foreground, line: colors.selection, palette: ansi };
   };
   return `${JSON.stringify({ dark: terminal("dark"), light: terminal("light") }, null, 2)}\n`;
+}
+
+/** The roles of the public palette, and the token each one is. The names are its contract: themes
+ * are built on them, and dffydev/dffy-theme's SPEC.md says what each is for. */
+const REFERENCE = {
+  sunken: "bg-sunk",
+  background: "bg",
+  surface: "panel",
+  raised: "bg-raised",
+  selection: "line",
+  border: "line-strong",
+  gutter: "gutter",
+  comment: "dim",
+  muted: "muted",
+  foreground: "text",
+  keyword: "keyword",
+  function: "function",
+  type: "type",
+  string: "string",
+  number: "number",
+  hint: "hint",
+  red: "removed",
+  green: "added",
+  blue: "changed",
+  purple: "moved",
+  added_bg: "added-bg",
+  removed_bg: "removed-bg",
+  changed_bg: "changed-bg",
+  moved_bg: "moved-bg",
+  highlight_bg: "landed-bg",
+  match_current: "current-bg",
+};
+
+/** design/ports/dffy-theme/palette.json: every flavor's colors by role, for dffydev/dffy-theme, the
+ * reference other people build themes from. */
+export function renderReference(tokens: Tokens): string {
+  const themes = FLAVORS.flatMap((flavor) =>
+    (["dark", "light"] as const).map((scheme) => {
+      const hex = (token: string) => hexOf(tokens, token, flavor[scheme]);
+      const { name, ansi } = spec(tokens, flavor, scheme);
+      const colors = {
+        ...Object.fromEntries(Object.entries(REFERENCE).map(([role, token]) => [role, hex(token)])),
+        // A type color is light enough to sit behind text only in the dark themes.
+        match: scheme === "dark" ? hex("type") : hex("match-bg"),
+        on_match: scheme === "dark" ? hex("bg") : hex("text"),
+      };
+      return [name, { flavor: flavor.name, appearance: scheme, colors, ansi }];
+    })
+  );
+  return `${JSON.stringify(Object.fromEntries(themes), null, 2)}\n`;
 }
 
 /** design/ports/ghostty/<theme>: a flavor's theme as a Ghostty theme file. */

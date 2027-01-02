@@ -25,6 +25,7 @@
 
 pub(crate) mod client;
 pub(crate) mod listen;
+pub(crate) mod send;
 pub(crate) mod server;
 pub(crate) mod viewer;
 

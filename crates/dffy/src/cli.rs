@@ -226,7 +226,9 @@ pub(crate) enum Command {
         threads with their lines. `dffy comments apply` reads a JSON list of \
         operations on stdin, applies them all or none, and prints the ids they \
         touched, with --as <name> for an agent's comments; `dffy comments rm --resolved` removes resolved threads; `dffy \
-        comments prompt <id>` prints a thread as a prompt for a coding agent. See \
+        comments prompt <id>` prints a thread as a prompt for a coding agent, and \
+        `dffy comments send <id>` hands it to an agent's session that listens; `dffy \
+        comments waiting` prints whose turn each open thread is. See \
         docs/comments.md.")]
     Comments(CommentsArgs),
     /// List what you asked your coding agent for in this working tree, or delete it with rm
@@ -261,8 +263,8 @@ pub(crate) enum Command {
         Without revisions they're those in the uncommitted changes.\n\n\
         `dffy findings apply --as <name>` reads more as JSON on stdin: a list, or one a line. \
         Each is on lines of the change and starts a comment thread there. One that's there \
-        already isn't added again. With anything wrong in any, nothing is written. See \
-        docs/findings.md."
+        already isn't added again, and one whose lines aren't in the change is left out. With \
+        a field wrong in any, nothing is written. See docs/findings.md."
     )]
     Findings(FindingsArgs),
     /// The review plugin's command, which [`command`] adds and [`parse`]
@@ -333,28 +335,34 @@ pub(crate) enum Command {
         or to --view <id>. Paths are relative to the current directory. --json prints \
         the protocol's result. See docs/control.md.")]
     Ctl(CtlArgs),
-    /// Teach coding agents to use dffy: install, check or remove its skill, or print the guide
-    #[command(long_about = "Teach coding agents to use dffy.\n\n\
+    /// Teach coding agents to use dffy: install, check or remove its skill, or print the guide; or start one to review
+    #[command(
+        long_about = "Teach coding agents to use dffy, or start one to review a change.\n\n\
         setup writes a small skill, dffy/SKILL.md, where agents read skills: \
         ~/.claude/skills for Claude Code and ~/.agents/skills for Codex, Pi and Amp, \
         or with --project the same directories at the repository's root. The skill \
         tells the agent to run dffy agents show, which prints the guide for this \
         dffy. status says whether each place holds the current skill, and remove \
-        takes back the skills setup wrote. See docs/agents.md.")]
+        takes back the skills setup wrote.\n\n\
+        review starts an agent in this terminal to review the change, as you would, but \
+        without its tools that edit. What it finds shows in the viewer and in dffy \
+        findings. See docs/agents.md."
+    )]
     Agents {
         #[command(subcommand)]
         action: AgentsAction,
     },
-    /// Put dffy's actions in the Rex terminal's command palette, check them or take them out
+    /// Put dffy's actions and its Review block in the Rex terminal, check them or take them out
     #[command(
-        long_about = "Put dffy's actions in the Rex terminal's command palette.\n\n\
-        install writes the actions to plugins/dffy/init.lua beside Rex's config file \
-        (REX_CONFIG, else rex/init.lua in the config directory) and a marked block in \
-        that file that loads them with this dffy and the review plugin's command, then \
-        checks the file with rex config check and reloads Rex. A failed check puts both \
-        files back as they were. Run install again after changing the review plugin. \
-        status says whether each is current, and remove takes both out. See \
-        docs/viewer.md."
+        long_about = "Put dffy's actions in the Rex terminal's command palette, and its \
+        Review block in Rex.\n\n\
+        install writes both to plugins/dffy beside Rex's config file (REX_CONFIG, else \
+        rex/init.lua in the config directory), and marked lines in that file that load \
+        them with this dffy and the review plugin's command, then checks the file with \
+        rex config check and reloads Rex. If the check fails, or Rex can't start the \
+        Review block, every file is put back as it was. Run install again after changing \
+        the review plugin. status says whether each is current, and remove takes them \
+        out. See docs/viewer.md."
     )]
     Rex {
         #[command(subcommand)]
@@ -469,6 +477,31 @@ pub(crate) enum CommentsAction {
         #[arg(long, requires = "open")]
         json: bool,
     },
+    /// Hand a thread to your coding agent's session that listens in this working tree, as f in the viewer does
+    Send {
+        /// The id of any comment in the thread
+        #[arg(
+            value_name = "id",
+            required_unless_present = "list",
+            conflicts_with = "list"
+        )]
+        id: Option<String>,
+        /// The session, by its agent's name or its key; without it the only one that listens, or the only one that edited files here
+        #[arg(long, value_name = "session", conflicts_with = "list")]
+        to: Option<String>,
+        /// Ask for the fix in your name, with the reply "Fix this.", in a finding's thread you wrote nothing in
+        #[arg(long, conflicts_with = "list")]
+        fix: bool,
+        /// List the sessions that listen here instead, a line each, its key first
+        #[arg(long)]
+        list: bool,
+    },
+    /// Print whose turn the open threads are in these directories' working trees, yours or an agent's, as JSON
+    Waiting {
+        /// Directories in the working trees; without one, the current directory
+        #[arg(value_name = "dir")]
+        dirs: Vec<PathBuf>,
+    },
     /// Print a line for each hand-over from a viewer in this working tree, until it's killed or the process that started it exits
     #[command(
         long_about = "Print a line for each hand-over from a viewer in this working \
@@ -550,7 +583,7 @@ pub(crate) struct FindingsArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub(crate) enum FindingsAction {
-    /// Add those in the JSON on stdin, all or none, each a thread on its lines, but for those that are there already
+    /// Add those in the JSON on stdin, each a thread on its lines, but for those that are there already or fit nowhere in the change
     Apply {
         /// Who found them: an agent gives its own name
         #[arg(long = "as", value_name = "name", value_parser = author_name)]
@@ -754,6 +787,18 @@ pub(crate) enum AgentsAction {
     },
     /// Print the guide the skill points agents to: how to work with this dffy
     Show,
+    /// Start an agent here to review the change, without its tools that edit; what it finds is in dffy findings
+    Review {
+        /// The agent, one that --list lists; the config's agent when it can review, else the first listed
+        #[arg(long, value_name = "agent")]
+        with: Option<String>,
+        /// List the agents that can review, and start none
+        #[arg(long, conflicts_with_all = ["with", "revs"])]
+        list: bool,
+        /// The change, as dffy takes it: `main..`, `<commit>^!`; the uncommitted changes without any
+        #[arg(value_name = "rev")]
+        revs: Vec<String>,
+    },
     /// What dffy's Claude Code plugin runs, for the Claude Code process that starts it
     Claude {
         #[command(subcommand)]
@@ -782,11 +827,11 @@ pub(crate) struct SkillArgs {
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 pub(crate) enum RexAction {
-    /// Write dffy's actions and the block in Rex's config file that loads them, then reload Rex
+    /// Write dffy's actions, its Review block and the lines in Rex's config file that load them, then reload Rex
     Install,
-    /// Say whether the actions and the block are current, outdated or missing
+    /// Say whether each of them is current, outdated or missing
     Status,
-    /// Remove the actions and the block, then reload Rex
+    /// Remove them, then reload Rex
     Remove,
 }
 

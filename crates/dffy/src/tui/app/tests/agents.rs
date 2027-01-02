@@ -955,7 +955,7 @@ fn send_open_threads_hands_every_open_thread_of_yours_over() {
         started: Ok("sent 4 threads to claude".to_owned()),
         left: Some(0),
         unmarked: None,
-        reached: None,
+        reached: Err(Vec::new()),
     });
     assert!(
         status(&mut app).contains("sent 4 threads to claude · ' shows its turn"),

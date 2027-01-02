@@ -1093,21 +1093,24 @@ impl App {
     /// started on them, or why not; `left`, when it was handed your open
     /// threads, is how many of yours in the other comments file it wasn't.
     /// The checkpoint taken before it shows its turn, unless it's `unmarked`,
-    /// which is why. The threads it named that it `reached` count as handed
-    /// over.
+    /// which is why. The threads it named that `reached` whom it says count as
+    /// handed over, and those that reached nobody are left as they were.
     pub(crate) fn handed_off(
         &mut self,
         started: Result<String, String>,
         left: Option<usize>,
         unmarked: Option<&str>,
-        reached: Option<Reached>,
+        reached: Result<Reached, Vec<String>>,
     ) {
         self.listeners_settled();
-        match reached.filter(|_| started.is_ok()) {
+        match reached {
             // Of no thread: it's a check.
-            Some(reached) if reached.roots.is_empty() => self.check_reached(Some(&reached.to)),
-            Some(reached) => self.fixes_reached(&reached),
-            None => self.check_reached(None),
+            Ok(reached) if reached.roots.is_empty() => self.check_reached(Some(&reached.to)),
+            Ok(reached) => self.fixes_reached(&reached),
+            Err(roots) => {
+                self.check_reached(None);
+                self.take_asked_back(&roots);
+            }
         }
         let started = match (started, unmarked) {
             (Ok(note), Some(why)) => Ok(format!("{note}, but couldn't take a checkpoint: {why}")),

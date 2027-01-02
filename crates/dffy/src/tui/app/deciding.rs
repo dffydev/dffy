@@ -38,7 +38,7 @@ use crate::review::groups::summary::MAX_ASKED;
 use crate::review::groups::took::{Cost, Takes, Took};
 use crate::review::model::{Comments, text};
 use crate::review::session::{Effect, Standing, plural};
-use crate::review::{Change, Comment, Op, Purpose, Target};
+use crate::review::{Change, Comment, Op, Purpose, Target, mark_sent};
 use crate::state;
 use crate::term::{Input, Key, Mods};
 use crate::theme::Role;
@@ -2312,12 +2312,23 @@ impl App {
         }
     }
 
-    /// The threads of `reached` reached whom it says: the decisions they fix
-    /// say so, and that's kept, whether the page shows or not.
+    /// The threads of `reached` reached whom it says: they and the decisions
+    /// they fix say so, and that's kept, whether the page shows or not.
     pub(crate) fn fixes_reached(&mut self, reached: &Reached) {
-        let Some(comments) = &self.comments else {
+        self.asked_reached(&reached.roots);
+        let Some(comments) = &mut self.comments else {
             return;
         };
+        for file in comments.sources() {
+            let here = |root: &&String| comments.file_with(root) == file;
+            let roots: Vec<String> = reached.roots.iter().filter(here).cloned().collect();
+            if !roots.is_empty() {
+                // They went all the same, which is what's said of them: only
+                // `dffy comments waiting` has them as not sent without it.
+                mark_sent(&file, &roots, &reached.to).ok();
+            }
+        }
+        let written = comments.reread();
         // What's kept names a thread by the id its first comment had then.
         let names = |root: &str| {
             (comments.now_at(root)).is_some_and(|now| reached.roots.iter().any(|of| of == now))
@@ -2327,6 +2338,7 @@ impl App {
             at: dffy_core::git::local_now(),
         };
         let keep = self.grouping.sent(names, &sent);
+        self.placed_again(&written.changed);
         self.keep_decision(keep);
         if self.overview.is_some() {
             self.sync_deciding();

@@ -301,8 +301,9 @@ pub(crate) enum Event {
         left: Option<usize>,
         /// Why a session's hand-over has no checkpoint to show its turn.
         unmarked: Option<String>,
-        /// Whom the threads it named reached, once they did.
-        reached: Option<Reached>,
+        /// Whom the threads it named reached, or those when they reached
+        /// nobody.
+        reached: Result<Reached, Vec<String>>,
     },
     /// The session it was handed to was called away as its checkpoint was
     /// taken.
@@ -384,7 +385,7 @@ fn deliver(
         )),
         left: left_of(&handoff),
         unmarked,
-        reached: Some(Reached {
+        reached: Ok(Reached {
             to: session.name.clone(),
             roots: handoff.what.roots(),
         }),
@@ -2053,7 +2054,7 @@ impl Session<'_> {
                     started,
                     left,
                     unmarked,
-                    reached: None,
+                    reached: Err(handoff.what.roots()),
                 })
                 .ok();
         };
@@ -2066,15 +2067,8 @@ impl Session<'_> {
         if let Err(why) = checked_out(repo, handoff.checkout.as_ref()) {
             return refuse(&self.events, why);
         }
-        let local = crate::review::local_file(repo).ok().flatten();
-        let local = local.map(|l| std::path::absolute(&l).unwrap_or(l));
-        // Absolute: a session that listens may be in another directory.
         let file = std::path::absolute(&handoff.file).unwrap_or_else(|_| handoff.file.clone());
-        let kept = if local.as_deref() == Some(&*file) {
-            prompt::Kept::Local
-        } else {
-            prompt::Kept::File(&file)
-        };
+        let kept = prompt::Kept::of(repo, &file);
         let seed = match &handoff.what {
             Handed::Thread(root) => prompt::handoff(root, kept),
             // On one line, which is what a session that listens takes.
@@ -2145,7 +2139,7 @@ impl Session<'_> {
         (handoff, seed): (Handoff, String),
     ) {
         let (events, name) = (self.events.clone(), session.name.clone());
-        let left = left_of(&handoff);
+        let (left, roots) = (left_of(&handoff), handoff.what.roots());
         let started = std::thread::Builder::new()
             .name("dffy-hand-over".into())
             .spawn(move || deliver((reply, &session), &repo, (handoff, seed), &events));
@@ -2154,15 +2148,15 @@ impl Session<'_> {
                 started: Err(format!("couldn't send to {name}: {e}")),
                 left,
                 unmarked: None,
-                reached: None,
+                reached: Err(roots),
             };
             self.events.send(handed).ok();
         }
     }
 
     /// Starts the agent `to` says on `seed`, the threads' prompt, as the
-    /// user would run it, with none of dffy's flags: in a new tab of their
-    /// terminal at `dir`, the working tree, or where it can't open one
+    /// user would run it, with none of dffy's flags: beside dffy or in a new
+    /// tab of their terminal, at `dir`, the working tree, or where it can't open one
     /// running a program, here, the viewer suspended until the agent exits,
     /// as for the editor. `open`, when `seed` points to your open threads,
     /// is how many, and how many stay in the other comments file; else
@@ -2177,7 +2171,7 @@ impl Session<'_> {
         let handoff = match to {
             Ok(handoff) => handoff,
             Err(why) => {
-                app.handed_off(Err(why), open.map(|(_, left)| left), None, None);
+                app.handed_off(Err(why), open.map(|(_, left)| left), None, Err(roots));
                 return Ok(());
             }
         };
@@ -2196,7 +2190,8 @@ impl Session<'_> {
         let note = format!("{paste}{custom}");
         let name = handoff.name;
         let macos = cfg!(target_os = "macos");
-        let opener = crate::terminal::opener(|var| std::env::var_os(var), macos, dir, &command);
+        let env = |var: &str| std::env::var_os(var);
+        let opener = crate::terminal::beside(env, macos, dir, (&command, app.columns()));
         // Taken before the agent starts, so its first edits are after it.
         let repo = self.files.as_ref().map(Repo::without_object_cache);
         let opener = match opener {
@@ -2213,12 +2208,8 @@ impl Session<'_> {
         let started = std::thread::Builder::new()
             .name("dffy-terminal".into())
             .spawn({
-                let name = name.clone();
+                let (name, roots) = (name.clone(), roots.clone());
                 move || {
-                    let reached = Reached {
-                        to: name.clone(),
-                        roots,
-                    };
                     events.send(checkpoint(repo.as_ref(), true)).ok();
                     let program = Path::new(&opener.program)
                         .file_name()
@@ -2244,7 +2235,11 @@ impl Session<'_> {
                         (Err(e), _) => Err(format!("couldn't run {program}: {e}")),
                     };
                     let handed = Event::HandedOff {
-                        reached: started.is_ok().then_some(reached),
+                        reached: if started.is_ok() {
+                            Ok(Reached { to: name, roots })
+                        } else {
+                            Err(roots)
+                        },
                         started,
                         left: open.map(|(_, left)| left),
                         unmarked: None,
@@ -2254,7 +2249,8 @@ impl Session<'_> {
             });
         if let Err(e) = started {
             let left = open.map(|(_, left)| left);
-            app.handed_off(Err(format!("couldn't start {name}: {e}")), left, None, None);
+            let why = format!("couldn't start {name}: {e}");
+            app.handed_off(Err(why), left, None, Err(roots));
         }
         Ok(())
     }
@@ -2278,7 +2274,7 @@ impl Session<'_> {
                 started,
                 left: None,
                 unmarked: None,
-                reached: None,
+                reached: Err(reached.roots),
             };
             self.events.send(handed).ok();
             return Ok(());
@@ -2300,7 +2296,10 @@ impl Session<'_> {
                 app.fixes_reached(&reached);
             }
             Ok(status) => app.message(format!("{name} exited with {status}")),
-            Err(e) => app.message(format!("couldn't start {name}: {e}")),
+            Err(e) => {
+                app.message(format!("couldn't start {name}: {e}"));
+                app.take_asked_back(&reached.roots);
+            }
         }
         // Wakes the loop to draw the viewer again.
         self.events.send(Event::Resize).ok();
@@ -3093,7 +3092,7 @@ mod tests {
                         started: Ok(note),
                         left: Some(3),
                         unmarked: None,
-                        reached: Some(Reached { to, roots }),
+                        reached: Ok(Reached { to, roots }),
                     }
                 ] if note == "sent 2 threads to claude · edited 3h ago"
                     && to == "claude"

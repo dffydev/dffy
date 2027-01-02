@@ -62,7 +62,7 @@ Speed comes first. [architecture.md](architecture.md) has the priorities and bud
 
 - Add nothing to the first-frame path. Start a feature's work after the first frame, or run it only for rows on screen. Work that must come first, such as asking a review plugin its command name, is cached and capped by a timeout.
 - Do no per-frame work. Compute what a frame needs when its input changes, and look it up while drawing.
-- Don't poll. dffy waits on events (the watcher, process output, a socket) or a deadline its loop sleeps until, so nothing wakes when idle. The watcher polls only where the OS can't watch. A plugin that must ask its host owns its cadence and pauses when told the user is idle.
+- Don't poll. dffy waits on events (the watcher, process output, a socket) or a deadline its loop sleeps until, so nothing wakes when idle. The watcher polls only where the OS can't watch. A plugin that must ask its host owns its cadence and pauses when told the user is idle. Rex's Review block looks at two files' times once a second, as Rex stops what a block leaves running, so it can't keep a watcher.
 - Compute once per load, off the main thread. Per-file work (the diff, placement, highlighting, scopes) runs in the host's worker pool once per file version. Each result carries its version, and a result for an older version is dropped, not waited for.
 - Measure against `main`, before and after, with the [perf gate](benchmarks.md#checking-a-change-for-regressions). The gate that counts runs on the [reference Linux machine](benchmarks.md#setup). Each feature path gets a benchmark scenario, so later changes are gated on it too.
 
@@ -126,7 +126,7 @@ A recipe tells `dffy-agent` how to run a coding agent's CLI so an ask can only r
 7. Test through the built plugin: its arguments, stdin and directory, the answer, the suggestion, each failure, being logged out, and its `doctor` rows. Add its `not installed` row to the `doctor` tests and to `crates/dffy/tests/fixtures/agent-protocol/messages.json`, whose check count `crates/dffy/src/plugin/agent/tests.rs` asserts.
 8. Document the recipe and what stays possible in [plugins.md](plugins.md#the-agents-and-their-recipes), and how its answer and failures are read in [plugin-protocols.md](plugin-protocols.md#how-dffy-agent-reads-each-agent), with its name, progress words and log-in command in the protocol's tables. Update the `agent` setting's text in `crates/dffy/src/config.rs` (then run `task dffy:docs`), [viewer.md](viewer.md), [architecture.md](architecture.md) and the README.
 
-Fix with agent uses a separate list, `HANDOFFS` in the same file, sent in `initialize` as `handoffs` ([handoffs](plugin-protocols.md#handoffs)). An agent can be in one list and not the other. Amp is only in `HANDOFFS`. dffy itself names no agent.
+Fix with agent uses a separate list, `HANDOFFS` in the same file, sent in `initialize` as `handoffs` ([handoffs](plugin-protocols.md#handoffs)). An agent can be in one list and not the other. Amp is only in `HANDOFFS`. An entry's `review` is how `dffy agents review` starts it: give one to an agent whose CLI can leave out its tools that edit, can be made to ask before each command, and whose sandbox lets `dffy findings apply` write in the git directory. dffy itself names no agent.
 
 ### Add an annotation source
 

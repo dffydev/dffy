@@ -1,17 +1,18 @@
-//! `dffy rex`: dffy's actions in the command palette of the Rex terminal.
-//! Rex reads one Lua config file, init.lua. `install` writes the actions,
-//! [`LUA`], to a file of their own beside it, `plugins/dffy/init.lua`, and
-//! adds a block to init.lua, between [`START`] and [`END`], that loads them
-//! with this dffy's path, as Rex runs commands with its server's PATH, which
-//! may not have dffy, and with the review plugin's command and nouns when
-//! one describes itself. That block and `plugins/dffy/init.lua` are all dffy
-//! changes.
+//! `dffy rex`: dffy's actions in the command palette of the Rex terminal, and
+//! its Review block. Rex reads one Lua config file, init.lua. `install`
+//! writes the actions, [`LUA`], and the Review block, [`BLOCK_LUA`], to files
+//! of their own in `plugins/dffy` beside it, and adds lines to init.lua,
+//! between [`START`] and [`END`], that load them with this dffy's path, as
+//! Rex runs commands with its server's PATH, which may not have dffy, and
+//! with the review plugin's command and nouns when one describes itself.
+//! Those lines and the two files are all dffy changes.
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::agents::short;
 use crate::cli::RexAction;
@@ -21,13 +22,27 @@ use crate::{Ctx, Error};
 /// The actions, which `install` writes to `plugins/dffy/init.lua`.
 const LUA: &str = include_str!("rex.lua");
 
+/// The Review block, which `install` writes to `plugins/dffy/block.lua`. The
+/// actions' setup has Rex load it.
+const BLOCK_LUA: &str = include_str!("rex_block.lua");
+
+/// The name the actions' setup gives Rex for the Review block's plugin, and
+/// the action it adds where Rex has blocks of others.
+const PLUGIN: &str = "dffy";
+const BLOCK_ACTION: &str = "dffy_block";
+
+/// How long a reloaded Rex gets to start the Review block.
+const STARTS_IN: Duration = Duration::from_secs(5);
+
 const START: &str = "-- >>> dffy >>>";
 const END: &str = "-- <<< dffy <<<";
 
-/// Rex's config file and the actions' file beside it.
+/// Rex's config file, and the files of the actions and of the Review block
+/// beside it.
 struct Files {
     init: PathBuf,
     plugin: PathBuf,
+    review: PathBuf,
 }
 
 impl Files {
@@ -46,7 +61,22 @@ impl Files {
                 .join("init.lua"),
         };
         let plugin = init.with_file_name("plugins/dffy/init.lua");
-        Ok(Self { init, plugin })
+        let review = plugin.with_file_name("block.lua");
+        Ok(Self {
+            init,
+            plugin,
+            review,
+        })
+    }
+
+    /// What a failed install says it put back.
+    fn as_they_were(&self) -> String {
+        let dir = self.plugin.parent().unwrap_or(&self.plugin);
+        format!(
+            "{} and {} are as they were",
+            short_path(&self.init),
+            short_path(dir)
+        )
     }
 }
 
@@ -69,12 +99,22 @@ impl State {
     }
 }
 
-/// What the two files hold now.
+/// What the files hold now.
 struct Found {
     init: Option<String>,
     /// Where dffy's block is in `init`.
     block: Option<Range<usize>>,
     plugin: Option<String>,
+    review: Option<String>,
+}
+
+/// What `text` is to a file that this dffy writes `wanted` to.
+fn state(text: Option<&String>, wanted: &str) -> State {
+    match text {
+        Some(text) if text == wanted => State::Current,
+        Some(_) => State::Outdated,
+        None => State::Missing,
+    }
 }
 
 impl Found {
@@ -85,20 +125,22 @@ impl Found {
                 .map_err(|why| Error::fatal(format!("{} {why}", short_path(&files.init))))?,
             None => None,
         };
-        let plugin = read(&files.plugin)?;
         Ok(Self {
             init,
             block,
-            plugin,
+            plugin: read(&files.plugin)?,
+            review: read(&files.review)?,
         })
     }
 
-    fn plugin_state(&self) -> State {
-        match &self.plugin {
-            Some(text) if text == LUA => State::Current,
-            Some(_) => State::Outdated,
-            None => State::Missing,
-        }
+    /// What the actions, the Review block and dffy's block in init.lua are to
+    /// what this dffy writes, of which `wanted` is the last.
+    fn states(&self, wanted: &str) -> [State; 3] {
+        [
+            state(self.plugin.as_ref(), LUA),
+            state(self.review.as_ref(), BLOCK_LUA),
+            self.block_state(wanted),
+        ]
     }
 
     /// Whether init.lua holds `wanted`, the block this dffy writes.
@@ -126,18 +168,21 @@ impl Found {
         Some(format!("{}{}", &text[..at.start], &text[at.end..]))
     }
 
-    /// Puts both files back as they were.
+    /// Puts the files back as they were.
     fn restore(&self, files: &Files) {
         // Best effort: this runs on the way out of a failure, which is
         // what gets reported.
-        match &self.init {
-            Some(text) => std::fs::write(&files.init, text).ok(),
-            None => std::fs::remove_file(&files.init).ok(),
-        };
-        match &self.plugin {
-            Some(text) => std::fs::write(&files.plugin, text).ok(),
-            None => remove_plugin(&files.plugin).ok(),
-        };
+        for (path, was) in [
+            (&files.init, &self.init),
+            (&files.plugin, &self.plugin),
+            (&files.review, &self.review),
+        ] {
+            match was {
+                Some(text) => std::fs::write(path, text).ok(),
+                None => std::fs::remove_file(path).ok(),
+            };
+        }
+        remove_empty(files);
     }
 }
 
@@ -250,17 +295,11 @@ fn write(path: &Path, text: &str) -> Result<(), Error> {
     .map_err(|e| Error::fatal(format!("can't write {}: {e}", path.display())))
 }
 
-/// Removes the actions' file, and `plugins/dffy/` and `plugins/` when
-/// that leaves them empty.
-fn remove_plugin(plugin: &Path) -> io::Result<()> {
-    match std::fs::remove_file(plugin) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    for dir in plugin.ancestors().skip(1).take(2) {
+/// Removes `plugins/dffy/` and `plugins/` if they're empty.
+fn remove_empty(files: &Files) {
+    for dir in files.plugin.ancestors().skip(1).take(2) {
         std::fs::remove_dir(dir).ok();
     }
-    Ok(())
 }
 
 fn home() -> Option<PathBuf> {
@@ -317,6 +356,9 @@ fn check_errors(out: &Output) -> String {
     }
 }
 
+/// The line to print when Rex has read the change.
+const LOADED: &str = "reloaded  Rex's config: search \"Dffy\" in its command palette";
+
 /// The line to print when Rex hasn't read the change.
 const NOT_FOUND: &str = "rex wasn't found: run rex config reload to load the change";
 
@@ -335,6 +377,80 @@ fn reload() -> Result<(), String> {
     }
 }
 
+/// Whether `rex config check --json` found the action that shows the Review
+/// block, which the actions' setup adds only where Rex has blocks of others.
+fn has_blocks(check: &Output) -> bool {
+    crate::plugin::json::parse(&check.stdout).is_ok_and(|report| {
+        (report.get("actions").and_then(|a| a.as_array())).is_some_and(|actions| {
+            (actions.iter()).any(|a| a.get("name").and_then(|n| n.as_str()) == Some(BLOCK_ACTION))
+        })
+    })
+}
+
+/// What Rex makes of the Review block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Review {
+    Runs,
+    /// Rex is starting it, or hasn't been told of it.
+    Absent,
+    /// Rex couldn't start it, and why.
+    Failed(String),
+}
+
+/// Asks the running Rex about the Review block, or says why it can't.
+fn ask() -> Result<Review, String> {
+    // By itself it starts a server to ask when none runs.
+    let call = ["api", "call", "server.status", "{}", "--autostart=false"];
+    let out = rex(&call.map(AsRef::as_ref)).map_err(|e| format!("can't run rex: {e}"))?;
+    if !out.status.success() {
+        return Err(said(&out));
+    }
+    let status = crate::plugin::json::parse(&out.stdout)?;
+    let name =
+        |p: &crate::plugin::json::Value| p.get("name").and_then(|n| n.as_str()) == Some(PLUGIN);
+    let Some(plugin) =
+        (status.get("plugins")).and_then(|all| all.as_array()?.iter().find(|p| name(p)))
+    else {
+        return Ok(Review::Absent);
+    };
+    let text = |of: &str, key: &str| Some(plugin.get(of)?.get(key)?.as_str()?.to_owned());
+    Ok(match text("availability", "reason").as_deref() {
+        None => Review::Runs,
+        // With a process it's the last one that failed, and this one starts.
+        Some("plugin_failed") if plugin.get("pid").is_none() => Review::Failed(
+            text("last_error", "plugin_message")
+                .or_else(|| text("last_error", "message"))
+                .unwrap_or_else(|| "Rex doesn't say why".to_owned()),
+        ),
+        Some(_) => Review::Absent,
+    })
+}
+
+/// Waits for the reloaded Rex to start the Review block. On failure, why it
+/// didn't.
+fn started() -> Result<(), String> {
+    let deadline = Instant::now() + STARTS_IN;
+    loop {
+        match ask()? {
+            Review::Runs => return Ok(()),
+            Review::Failed(why) => return Err(why),
+            Review::Absent if Instant::now() > deadline => {
+                return Err(format!(
+                    "it didn't start in {} seconds",
+                    STARTS_IN.as_secs()
+                ));
+            }
+            Review::Absent => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// What `dffy doctor` says of the Review block: what Rex makes of it, or why
+/// Rex can't be asked. `None` when it isn't installed.
+pub(crate) fn review() -> Option<Result<Review, String>> {
+    Files::find().ok()?.review.exists().then(ask)
+}
+
 /// `dffy rex`.
 pub(crate) fn run(action: RexAction, ctx: &Ctx) -> Result<ExitCode, Error> {
     let files = Files::find()?;
@@ -342,8 +458,8 @@ pub(crate) fn run(action: RexAction, ctx: &Ctx) -> Result<ExitCode, Error> {
     match action {
         RexAction::Status => {
             let wanted = wanted(&files, ctx)?;
-            let states = [found.plugin_state(), found.block_state(&wanted)];
-            print(&mut io::stdout().lock(), &files, states.map(State::name))?;
+            let states = found.states(&wanted).map(State::name);
+            print(&mut io::stdout().lock(), &files, states)?;
             Ok(ExitCode::SUCCESS)
         }
         RexAction::Install => install(&files, &found, &wanted(&files, ctx)?),
@@ -357,16 +473,25 @@ fn remove(files: &Files, found: &Found) -> Result<ExitCode, Error> {
     if let Some(text) = found.without_block() {
         write(&files.init, &text)?;
     }
-    remove_plugin(&files.plugin)
-        .map_err(|e| Error::fatal(format!("can't remove {}: {e}", files.plugin.display())))?;
+    for (path, was) in [
+        (&files.plugin, &found.plugin),
+        (&files.review, &found.review),
+    ] {
+        if was.is_some() {
+            std::fs::remove_file(path)
+                .map_err(|e| Error::fatal(format!("can't remove {}: {e}", path.display())))?;
+        }
+    }
+    remove_empty(files);
     let removed = |there: bool| if there { "removed" } else { "missing" };
     let done = [
         removed(found.plugin.is_some()),
+        removed(found.review.is_some()),
         removed(found.block.is_some()),
     ];
     let mut out = io::stdout().lock();
     print(&mut out, files, done)?;
-    if done != ["missing"; 2] {
+    if done != ["missing"; 3] {
         match reload() {
             Ok(()) => writeln!(out, "reloaded  Rex's config")?,
             Err(why) => writeln!(out, "{why}")?,
@@ -376,85 +501,91 @@ fn remove(files: &Files, found: &Found) -> Result<ExitCode, Error> {
 }
 
 /// A line for each file: `words`, what it is to it.
-fn print(out: &mut impl io::Write, files: &Files, words: [&str; 2]) -> io::Result<()> {
-    let [plugin, block] = words;
-    writeln!(
-        out,
-        "{plugin:<9} {}  the actions",
-        short_path(&files.plugin)
-    )?;
-    writeln!(
-        out,
-        "{block:<9} {}  the block that loads them",
-        short_path(&files.init)
-    )
+fn print(out: &mut impl io::Write, files: &Files, words: [&str; 3]) -> io::Result<()> {
+    let about = [
+        (&files.plugin, "the actions"),
+        (&files.review, "the Review block"),
+        (&files.init, "the lines that load them"),
+    ];
+    for (word, (path, what)) in words.iter().zip(about) {
+        writeln!(out, "{word:<9} {}  {what}", short_path(path))?;
+    }
+    Ok(())
 }
 
 /// Writes what's missing or outdated, then has `rex config check` read
-/// init.lua, putting both files back if it finds an error, and reloads Rex.
+/// init.lua, and reloads Rex. If the check finds an error, or the reloaded
+/// Rex can't start the Review block, every file is put back.
 fn install(files: &Files, found: &Found, wanted: &str) -> Result<ExitCode, Error> {
-    let plugin = match found.plugin_state() {
-        State::Current => "current",
-        State::Outdated => "updated",
-        State::Missing => "created",
-    };
-    let block = match found.block_state(wanted) {
-        State::Current => "current",
-        State::Outdated => "updated",
-        State::Missing => "added",
-    };
-    let written = if plugin == "current" {
-        Ok(())
-    } else {
-        write(&files.plugin, LUA)
-    }
-    .and_then(|()| {
-        if block == "current" {
-            Ok(())
-        } else {
-            write(&files.init, &found.with_block(wanted))
-        }
-    });
+    let states = found.states(wanted);
+    let init = found.with_block(wanted);
+    let written = [
+        (&files.plugin, LUA),
+        (&files.review, BLOCK_LUA),
+        (&files.init, init.as_str()),
+    ]
+    .into_iter()
+    .zip(states)
+    .filter(|(_, state)| *state != State::Current)
+    .try_for_each(|((path, text), _)| write(path, text));
     if let Err(e) = written {
         found.restore(files);
         return Err(e);
     }
-    let mut out = io::stdout().lock();
+    let word = |state, missing| match state {
+        State::Current => "current",
+        State::Outdated => "updated",
+        State::Missing => missing,
+    };
+    let [plugin, review, block] = states;
+    let words = [
+        word(plugin, "created"),
+        word(review, "created"),
+        word(block, "added"),
+    ];
     let args = ["config", "check", "--json"].map(AsRef::as_ref);
-    match rex(&[&args[..], &[files.init.as_os_str()]].concat()) {
-        Ok(check) if check.status.success() => {
-            print(&mut out, files, [plugin, block])?;
-            match reload() {
-                Ok(()) => writeln!(
-                    out,
-                    "reloaded  Rex's config: search \"Dffy\" in its command palette"
-                )?,
-                Err(why) => writeln!(out, "{why}")?,
+    let loaded = match rex(&[&args[..], &[files.init.as_os_str()]].concat()) {
+        Ok(check) if check.status.success() => match reload() {
+            Ok(()) if has_blocks(&check) => {
+                if let Err(why) = started() {
+                    found.restore(files);
+                    // Rex has read the new ones by now.
+                    let again = reload().err().map(|e| format!("\n{e}"));
+                    return Err(Error::fatal(format!(
+                        "Rex couldn't start the Review block, so {}:\n{}{}",
+                        files.as_they_were(),
+                        crate::render::escape_lines(&why),
+                        again.unwrap_or_default()
+                    )));
+                }
+                Ok(LOADED.to_owned())
             }
+            Ok(()) => Ok(LOADED.to_owned()),
+            Err(why) => Ok(why),
+        },
+        Ok(check) => Err(format!(
+            "rex config check failed, so {}:\n{}",
+            files.as_they_were(),
+            check_errors(&check)
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(NOT_FOUND.to_owned()),
+        Err(e) => Err(format!(
+            "can't run rex config check, so {}: {e}",
+            files.as_they_were()
+        )),
+    };
+    match loaded {
+        Ok(said) => {
+            let mut out = io::stdout().lock();
+            print(&mut out, files, words)?;
+            writeln!(out, "{said}")?;
+            Ok(ExitCode::SUCCESS)
         }
-        Ok(check) => {
+        Err(why) => {
             found.restore(files);
-            return Err(Error::fatal(format!(
-                "rex config check failed, so {} and {} are as they were:\n{}",
-                short_path(&files.init),
-                short_path(&files.plugin),
-                check_errors(&check)
-            )));
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            print(&mut out, files, [plugin, block])?;
-            writeln!(out, "{NOT_FOUND}")?;
-        }
-        Err(e) => {
-            found.restore(files);
-            return Err(Error::fatal(format!(
-                "can't run rex config check, so {} and {} are as they were: {e}",
-                short_path(&files.init),
-                short_path(&files.plugin)
-            )));
+            Err(Error::fatal(why))
         }
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]

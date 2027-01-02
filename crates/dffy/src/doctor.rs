@@ -86,6 +86,9 @@ pub(crate) struct Facts {
     /// dffy's Claude Code plugin in each scope it's installed in; `None`
     /// without a Claude Code to say.
     pub claude_plugins: Option<Vec<Plugin>>,
+    /// What Rex makes of the Review block, or why it can't be asked; `None`
+    /// when `dffy rex install` hasn't put it there.
+    pub rex: Option<Result<crate::rex::Review, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,17 +203,7 @@ impl Facts {
             drop(root);
             None
         };
-        let inotify = cfg!(target_os = "linux").then(|| {
-            let read = |name: &str| -> Result<u64, String> {
-                let path = format!("/proc/sys/fs/inotify/{name}");
-                std::fs::read_to_string(&path)
-                    .map_err(|e| format!("{path}: {e}"))?
-                    .trim()
-                    .parse()
-                    .map_err(|e| format!("{path}: {e}"))
-            };
-            Ok((read("max_user_watches")?, read("max_user_instances")?))
-        });
+        let inotify = cfg!(target_os = "linux").then(inotify_limits);
         let (review, agent, claude_plugins) = plugins();
         let home = std::env::var_os("HOME")
             .filter(|h| !h.is_empty())
@@ -273,6 +266,7 @@ impl Facts {
             review,
             agent: Some(agent),
             claude_plugins,
+            rex: crate::rex::review(),
         }
     }
 
@@ -609,6 +603,7 @@ impl Facts {
         });
         add(Section::Terminal, &|c| {
             self.terminal(c);
+            self.rex(c);
             self.settings(c);
         });
         add(Section::Plugins, &|c| {
@@ -957,6 +952,26 @@ impl Facts {
                 format!("{on} · 16-color theme")
             }),
         );
+    }
+
+    /// Whether Rex runs the Review block, where it's installed.
+    fn rex(&self, checks: &mut Vec<Check>) {
+        use crate::rex::Review;
+        let check = |mark, detail: String| Check::new(mark, "rex", detail);
+        checks.push(match &self.rex {
+            None => return,
+            Some(Ok(Review::Runs)) => check(Mark::Ok, "runs the Review block".to_owned()),
+            Some(Ok(Review::Absent)) => {
+                check(Mark::Warn, "hasn't loaded the Review block".to_owned())
+                    .hint("run dffy rex install; a Rex older than 1.1 has no such blocks")
+            }
+            Some(Ok(Review::Failed(why))) => check(
+                Mark::Warn,
+                format!("couldn't start the Review block: {why}"),
+            )
+            .hint("run dffy rex install to write it again"),
+            Some(Err(why)) => check(Mark::Info, format!("didn't say of the Review block: {why}")),
+        });
     }
 
     fn settings(&self, checks: &mut Vec<Check>) {
@@ -1428,6 +1443,19 @@ fn agent(config: crate::plugin::agent::Settings) -> AgentFacts {
         checks: (found.as_ref()).map(|program| crate::plugin::agent::doctor(program, config)),
         path: found.map(|p| p.path),
     }
+}
+
+/// Linux's `max_user_watches` and `max_user_instances`.
+fn inotify_limits() -> Result<(u64, u64), String> {
+    let read = |name: &str| -> Result<u64, String> {
+        let path = format!("/proc/sys/fs/inotify/{name}");
+        std::fs::read_to_string(&path)
+            .map_err(|e| format!("{path}: {e}"))?
+            .trim()
+            .parse()
+            .map_err(|e| format!("{path}: {e}"))
+    };
+    Ok((read("max_user_watches")?, read("max_user_instances")?))
 }
 
 /// The multiplexer dffy runs in, from the variables `env` reads.
@@ -2125,6 +2153,7 @@ mod tests {
             agent: None,
             skills: Vec::new(),
             claude_plugins: None,
+            rex: None,
         }
     }
 

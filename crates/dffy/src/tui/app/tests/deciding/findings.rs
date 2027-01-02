@@ -1,5 +1,6 @@
 //! What reviewers found, on the overview beside what there's to decide.
 
+use super::super::control::{IDLE, call_off, listens};
 use super::*;
 use crate::review::finding;
 use crate::review::groups::findings::Files;
@@ -185,6 +186,78 @@ fn a_finding_is_fixed_in_its_thread() {
     assert_eq!(f.listed(), ["Wrong ✓ fixed, with a test"]);
     f.to("Wrong");
     f.lacks("Its code changed");
+}
+
+/// `f` on a finding asks for its fix in the user's name only as long as it's
+/// on its way: when it reaches no agent, its thread is as it was.
+#[test]
+fn a_finding_that_reached_no_agent_asks_for_nothing() {
+    let mut f = Fixture::commented();
+    f.finds("codex", &[WRAPS]);
+    let file = f.app.comments.as_ref().expect("there").file().to_owned();
+    let before = review::read(&file).expect("reads").comments;
+    let root = before[0].id.clone();
+    let hands_over = |f: &mut Fixture| {
+        f.app.fix(&root);
+        let handoff = f.app.take_handoff().expect("handed over");
+        assert!(matches!(f.app.hand_over(&handoff), HandTo::Agent));
+        let now = review::read(&file).expect("reads").comments;
+        assert_eq!(now.len(), 2);
+        assert_eq!(now[1].text, "Fix this.");
+    };
+    hands_over(&mut f);
+    f.app.event(Event::HandedOff {
+        started: Err("no agent".to_owned()),
+        left: None,
+        unmarked: None,
+        reached: Err(vec![root.clone()]),
+    });
+    assert_eq!(review::read(&file).expect("reads").comments, before);
+    // What the agent was asked stays once it has it.
+    hands_over(&mut f);
+    f.reached(vec![root.clone()]);
+    f.app.take_asked_back(std::slice::from_ref(&root));
+    assert_eq!(review::read(&file).expect("reads").comments.len(), 2);
+}
+
+/// `f` asks for nothing in the user's name before a session has the thread:
+/// not in the one that waits for a session, which quitting then leaves as it
+/// was, nor in the next, which isn't sent. One whose session was called away
+/// first waits as it was, and asks once it's taken.
+#[test]
+fn a_finding_that_waits_for_a_session_asks_for_nothing_yet() {
+    let mut f = Fixture::commented();
+    f.finds("codex", &[WRAPS, OPEN]);
+    let file = f.app.comments.as_ref().expect("there").file().to_owned();
+    let comments = || review::read(&file).expect("reads").comments;
+    let before = comments();
+    let [first, second] = [0, 1].map(|at| before[at].id.clone());
+    let hands_over = |f: &mut Fixture, root: &str| {
+        f.app.fix(root);
+        let handoff = f.app.take_handoff().expect("handed over");
+        (f.app.hand_over(&handoff), handoff)
+    };
+
+    let claude = listens(&mut f.app, (1, "claude"), IDLE);
+    let (HandTo::Session(reply, session), handoff) = hands_over(&mut f, &first) else {
+        panic!("not to a session");
+    };
+    assert_eq!(comments().len(), 3);
+    call_off(&mut f.app, &claude);
+    drop(reply);
+    let back = Box::new(handoff.to(&session));
+    f.app.event(Event::HandedBack(back));
+    assert_eq!(comments(), before);
+    let (to, _) = hands_over(&mut f, &second);
+    assert!(matches!(to, HandTo::Later));
+    f.has("still sending to claude; wait");
+    assert_eq!(comments(), before);
+
+    let _claude = listens(&mut f.app, (1, "claude"), IDLE);
+    let waited = f.app.take_handoff().expect("goes");
+    assert_eq!(waited.what.roots(), [first]);
+    assert!(matches!(f.app.hand_over(&waited), HandTo::Session(..)));
+    assert!(comments().iter().any(|of| of.text == "Fix this."));
 }
 
 /// A decision's fix is settled by the agent's answer, as a finding's is, and

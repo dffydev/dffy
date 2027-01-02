@@ -217,6 +217,41 @@ struct Handoff {
     name: &'static str,
     args: &'static [&'static str],
     clipboard: bool,
+    review: Option<Review>,
+}
+
+/// How an agent is started to review a change, which it's to leave as it is:
+/// without its tools that edit. It keeps its shell, as running the code is
+/// what finds most. The prompt is before the flags, as Claude's takes every
+/// argument after it. It asks the user before it runs a command, whatever they
+/// let it run elsewhere, as what it reads may be a stranger's. Claude does by
+/// its `ask` rules, which hold over what the user's settings allow and in every
+/// permission mode. [`ASK_FIRST`] in `args` is the path of what has Pi ask.
+struct Review {
+    args: &'static [&'static str],
+}
+
+const ASK_FIRST: &str = "{ask-first}";
+
+/// Writes the extension that has Pi ask where it can name it by its path, and
+/// gives that. `None` when it can't be written, and Pi then can't review.
+fn ask_first() -> Option<String> {
+    let absolute = |name: &str| {
+        let dir = std::env::var_os(name).map(PathBuf::from);
+        dir.filter(|dir| dir.is_absolute())
+    };
+    let cache = absolute("XDG_CACHE_HOME").or_else(|| Some(absolute("HOME")?.join(".cache")))?;
+    let dir = cache.join("dffy-agent");
+    let path = dir.join("ask-first.js");
+    let script = include_str!("ask-first.js");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(script) {
+        std::fs::create_dir_all(&dir).ok()?;
+        // Whole at once, as a Pi may be starting with it.
+        let new = dir.join(format!("ask-first.{}", std::process::id()));
+        std::fs::write(&new, script).ok()?;
+        std::fs::rename(&new, &path).ok()?;
+    }
+    path.into_os_string().into_string().ok()
 }
 
 /// The agents a thread can be handed to, in the order dffy picks the first
@@ -228,21 +263,43 @@ static HANDOFFS: [Handoff; 4] = [
         name: "claude",
         args: &["{prompt}"],
         clipboard: false,
+        review: Some(Review {
+            args: &[
+                "{prompt}",
+                "--disallowedTools",
+                "Edit,Write,NotebookEdit",
+                "--settings",
+                r#"{"permissions":{"ask":["Bash","PowerShell","Monitor","WebFetch","mcp__*"]}}"#,
+            ],
+        }),
     },
+    // Its sandbox keeps it from writing in the git directory, where what it
+    // finds goes, so it can't review.
     Handoff {
         name: "codex",
         args: &["{prompt}"],
         clipboard: false,
+        review: None,
     },
     Handoff {
         name: "pi",
         args: &["{prompt}"],
         clipboard: false,
+        review: Some(Review {
+            args: &[
+                "{prompt}",
+                "--exclude-tools",
+                "edit,write",
+                "--extension",
+                ASK_FIRST,
+            ],
+        }),
     },
     Handoff {
         name: "amp",
         args: &[],
         clipboard: true,
+        review: None,
     },
 ];
 
@@ -348,6 +405,16 @@ impl Agents {
                     json!({"name": handoff.name, "program": program, "args": handoff.args});
                 if handoff.clipboard {
                     said["prompt"] = json!("clipboard");
+                }
+                let args = handoff.review.as_ref().and_then(|review| {
+                    let args = review.args.iter().map(|arg| match *arg {
+                        ASK_FIRST => ask_first(),
+                        arg => Some(arg.to_owned()),
+                    });
+                    args.collect::<Option<Vec<String>>>()
+                });
+                if let Some(args) = args {
+                    said["review"] = json!({"args": args});
                 }
                 said
             })

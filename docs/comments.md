@@ -11,6 +11,8 @@ dffy comments --session           # the review session the viewer has open
 dffy --comments pr.json comments  # another file
 dffy comments rm --resolved       # remove this branch's resolved threads
 dffy comments prompt 9f3c2a71b04e5d18  # one thread as a prompt for a coding agent
+dffy comments send 9f3c2a71b04e5d18    # hand it to your agent's session
+dffy comments waiting             # whose turn each open thread is, as JSON
 ```
 
 The file format and the operations are experimental and may change.
@@ -77,9 +79,49 @@ With `--json` it prints:
 
 `elsewhere` counts your open threads left out on other branches, and `trimmed` says whether anything was cut.
 
+### Whose turn it is: `dffy comments waiting`
+
+`dffy comments waiting [<dir>…]` prints whose turn each open thread is, in the working trees the directories are in, or in the current one. It reads your own changes' comments file, and only threads of the branch checked out there or of none. [Rex's Review block](rex.md) shows this.
+
+```json
+{"trees":[{"root":"/src/shop","dirs":["/src/shop"],"branch":"main","watch":["/src/shop/.git/dffy/comments.json","/src/shop/.git/HEAD"],"threads":[{"id":"9f3c2a71b04e5d18","turn":"answered","path":"orders.py","line":42,"author":"","says":"This can overflow.","text":"This can overflow.\nUse `i64`.","last":{"author":"claude","says":"Fixed, with a test.","text":"Fixed, with a test.","created":"2026-11-17T11:03:12Z"}}],"others":["1b7e94c0d25a6f03"]}]}
+```
+
+| `turn` | The thread |
+|---|---|
+| `answered` | Somebody else wrote last, in a thread you wrote in or sent to an agent. Your turn. |
+| `new` | Somebody else started it, and you said nothing yet, or asked for a finding's fix and sent it to nobody. Your turn. |
+| `sent` | You sent it to an agent, which hasn't answered. |
+
+The threads are in that order: the newest first, and among `new` ones what matters most.
+
+- `says` is the first line of a comment, and `text` all of it. Both can hold anything its author wrote, control characters in `text` included.
+- `others` has the ids of the other open threads: those where you wrote last and sent it to no agent, and those nobody wrote in for a week.
+- `watch` has the files to look at for a change. Ask again when one of them changes.
+- `dirs` has the directories you gave that are in this tree. One in no repository is left out.
+- `error` says why a tree's comments file can't be read. It then has no threads.
+- `sent` says to whom a thread went and when, and `finding` is what its reviewer said of it, both as in [the file](#the-file-version-1).
+
 ### Who `you` is
 
 Only comments with no author are `you`. An author whose name starts with a word that reads as `you` shows as `someone named …`. Comment text is indented, and control characters show by name, so no comment can pass for a line of yours.
+
+## Sending: `dffy comments send`
+
+`dffy comments send <id>` hands the thread holding comment `<id>` to your coding agent's session that listens in this working tree, as `f` in the viewer does ([viewer.md](viewer.md#sending-to-a-running-session)). It takes a [checkpoint](git.md#checkpoints) first.
+
+A [finding](findings.md)'s thread that you wrote nothing in asks for nothing yet, so it isn't sent. With `--fix`, the command replies `Fix this.` in your name and sends it. When it reaches no session, that reply is taken out again.
+
+Be careful: the session takes the thread as your request, and any program that runs as you can send one. An agent that [`dffy agents review`](agents.md#start-one-to-review) started is refused.
+
+It sends to the only session that listens, or else to the only one that edited files here. Otherwise it sends nothing and says so. Then name one:
+
+```sh
+dffy comments send --list                    # the sessions, each after what --to takes for it
+dffy comments send 9f3c2a71b04e5d18 --to claude
+```
+
+`--to` takes an agent's name or a session's key. `--list` starts a line with the session's key, or with its name when it gave no key and no other session here has that name. A line that starts with `-` is of a session that `--to` can't tell from others. The command starts no agent: without a session it exits with status 128.
 
 ## Listening: `dffy comments listen`
 
@@ -274,6 +316,7 @@ The top level has `version` (`1`), `comments` in the order added, and optionally
 | `applied`, `replaced` | When a suggestion was applied, and the lines it replaced. |
 | `purpose` | On a thread you started on [a decision](viewer.md#decisions-by-an-agent): `fix`, `note` or `question`. On your reply that asks for the fix, `fix`. |
 | `finding` | On the first comment of a problem a reviewer found: its `check`, `harm` and `known`, and in `also` who else found it ([findings.md](findings.md)). |
+| `sent` | On a thread's first comment: the agent it was last sent to, in `to`, and when, in `at`. |
 
 `id`, `text`, `author`, `created` and `resolved` are always present. Other fields are left out when they don't apply, and `null` reads as left out.
 

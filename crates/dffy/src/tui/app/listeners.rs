@@ -10,27 +10,18 @@
 use std::cmp::Reverse;
 use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::explain::{Explains, Session};
-use super::{Action, App, Confirmed, Handed, Handoff, To, escape};
-use crate::control::viewer::{Facts, Listens, Reply, Takes};
+use super::{Action, App, Confirmed, Handed, Handoff, POSTING, To};
+use crate::control::viewer::{Facts, GAP, Listens, Named, Reply, Takes, clear_target};
 use crate::keys::Action as Act;
-use crate::review::model::text::{ago, now};
+use crate::review::groups::decisions::{Asked, ask_to_fix};
 use crate::review::session::plural;
 use crate::term::{Grid, Input, Key, Mods};
 use crate::theme::{Role, Style, Theme};
 use crate::tui::help;
 use crate::tui::menu::Run;
-
-/// How long a session that isn't asking still counts as listening: dffyd
-/// calls a request off the same way whether another view answered it or its
-/// session left.
-const GAP: Duration = Duration::from_secs(1);
-
-/// The most characters shown of a session's title: the list's rows have room
-/// for it and what the session last did.
-const TITLE: usize = 32;
 
 #[derive(Default)]
 pub(super) struct Listeners {
@@ -41,6 +32,9 @@ pub(super) struct Listeners {
     chosen: Option<u64>,
     /// Those that wait for their session to ask again, the first first.
     waiting: Vec<Handoff>,
+    /// The threads on their way to an agent that ask for their fix only as
+    /// they're handed over.
+    asked: Vec<Asked>,
     pub(super) picking: Option<Picker>,
     /// Some session listens: worked out as they change, for each frame.
     pub(super) any: bool,
@@ -97,11 +91,6 @@ enum Target {
 }
 
 impl Listener {
-    /// Its name, safe to draw.
-    fn name(&self) -> String {
-        (self.client.as_deref()).map_or_else(|| "a session".to_owned(), |c| escape(c.as_bytes()))
-    }
-
     /// When it stops counting as listening.
     fn until(&self) -> Option<Instant> {
         match self.state {
@@ -113,54 +102,16 @@ impl Listener {
     fn live(&self) -> bool {
         self.until().is_none_or(|at| Instant::now() < at)
     }
-
-    /// ` · edited 3h ago`, or prompted; `None` when it did neither.
-    fn last_did(&self) -> Option<String> {
-        let edited = self.facts.edited.map(|at| did("edited", at));
-        edited.or_else(|| self.facts.prompted.map(|at| did("prompted", at)))
-    }
-
-    fn started(&self) -> String {
-        did("started", self.facts.started)
-    }
-
-    /// ` · Fix the login`, safe to draw and cut to [`TITLE`].
-    fn title(&self) -> Option<String> {
-        let title = self.facts.title.as_deref()?;
-        let cut = title.chars().count() > TITLE;
-        let kept: String = title
-            .chars()
-            .take(if cut { TITLE - 1 } else { TITLE })
-            .collect();
-        let more = if cut { "…" } else { "" };
-        Some(format!(" · {}{more}", escape(kept.trim_end().as_bytes())))
-    }
-
-    /// Which session it is, after its name: its title, or without one what
-    /// it last did, where `several` listen.
-    fn told_apart(&self, several: bool) -> String {
-        self.title().unwrap_or_else(|| {
-            if several {
-                self.last_did().unwrap_or_else(|| self.started())
-            } else {
-                String::new()
-            }
-        })
-    }
-
-    /// Its row in the list: `claude · Fix the login · edited 3m ago`, or
-    /// `claude · started 2h ago · edited 3m ago` without a title.
-    fn row(&self) -> String {
-        let which = self.title().unwrap_or_else(|| self.started());
-        let last = self.last_did().unwrap_or_default();
-        format!("{}{which}{last}", self.name())
-    }
 }
 
-/// ` · edited 3h ago`.
-fn did(what: &str, at: u64) -> String {
-    let ago = ago(now().saturating_sub(at)).unwrap_or_else(|| "a while ago".to_owned());
-    format!(" · {what} {ago}")
+impl Named for Listener {
+    fn client(&self) -> Option<&str> {
+        self.client.as_deref()
+    }
+
+    fn facts(&self) -> &Facts {
+        &self.facts
+    }
 }
 
 impl Listeners {
@@ -174,17 +125,17 @@ impl Listeners {
 
     fn target(&self) -> Target {
         let live: Vec<&Listener> = self.live().collect();
-        let mut edited = live.iter().filter(|l| l.facts.edited.is_some());
-        let chosen = live.iter().find(|l| Some(l.number) == self.chosen);
-        match (&live[..], chosen, (edited.next(), edited.next())) {
-            ([], ..) => Target::Nobody,
-            ([one], ..) | (_, Some(one), _) | (_, _, (Some(one), None)) => Target::One(Listening {
+        if live.is_empty() {
+            return Target::Nobody;
+        }
+        let clear = clear_target(&live, |l| Some(l.number) == self.chosen);
+        clear.map_or(Target::Unclear, |one| {
+            Target::One(Listening {
                 number: one.number,
                 name: one.name(),
                 told_apart: one.told_apart(live.len() > 1),
-            }),
-            _ => Target::Unclear,
-        }
+            })
+        })
     }
 
     /// Those listening, the most likely one first.
@@ -216,6 +167,11 @@ impl Listeners {
     /// Whether the session `number` listens still.
     pub(super) fn listens(&self, number: u64) -> bool {
         self.number(number).is_some_and(Listener::live)
+    }
+
+    /// Whether the session `number` waits for an answer.
+    fn asks(&self, number: u64) -> bool {
+        (self.number(number)).is_some_and(|l| matches!(l.state, State::Asking(_)))
     }
 
     /// The request of the session `number` to answer, if it waits for one.
@@ -385,11 +341,65 @@ impl App {
         self.listeners.picking = Some(picker);
     }
 
+    /// Has the finding in `handoff`, when it's one the user wrote nothing on,
+    /// ask for its fix.
+    fn ask_for_fix(&mut self, handoff: &Handoff) -> Result<(), String> {
+        let Handed::Thread(root) = &handoff.what else {
+            return Ok(());
+        };
+        if self.writes_held() {
+            return Err(POSTING.to_owned());
+        }
+        if let Some(asked) = ask_to_fix(&handoff.file, root)? {
+            self.listeners.asked.push(asked);
+            self.asked_changed();
+        }
+        Ok(())
+    }
+
+    fn asked_changed(&mut self) {
+        if let Some(comments) = &mut self.comments {
+            let written = comments.reread();
+            self.plan_soon();
+            self.placed_again(&written.changed);
+        }
+    }
+
+    /// The threads with first comments `roots` reached an agent: what they
+    /// ask stays.
+    pub(super) fn asked_reached(&mut self, roots: &[String]) {
+        self.listeners.asked.retain(|of| !roots.contains(&of.root));
+    }
+
+    /// The threads with first comments `roots` reached nobody, so they ask
+    /// only what the user wrote in them.
+    pub(crate) fn take_asked_back(&mut self, roots: &[String]) {
+        let all = std::mem::take(&mut self.listeners.asked);
+        let (lost, kept): (Vec<_>, Vec<_>) =
+            (all.into_iter()).partition(|of| roots.contains(&of.root));
+        self.listeners.asked = kept;
+        // Why they reached nobody is what's said, and one that's still there
+        // is only to be sent again.
+        if !lost.is_empty() && !self.writes_held() {
+            for of in &lost {
+                of.take_back().ok();
+            }
+            self.asked_changed();
+        }
+    }
+
     /// Where `handoff` goes, opening the list to pick from when that isn't
     /// clear.
     pub(crate) fn hand_over(&mut self, handoff: &Handoff) -> HandTo {
+        let to_agent = |app: &mut Self| match app.ask_for_fix(handoff) {
+            Ok(()) => HandTo::Agent,
+            Err(why) => {
+                app.failed(why);
+                HandTo::Later
+            }
+        };
         let session = match &handoff.to {
-            To::NewAgent => return HandTo::Agent,
+            To::NewAgent => return to_agent(self),
             To::Session { number, name } => {
                 if self.listeners.number(*number).is_none_or(|l| !l.live()) {
                     self.failed(stopped(name));
@@ -405,7 +415,7 @@ impl App {
                 }
             }
             To::Anyone => match self.listeners.target() {
-                Target::Nobody => return HandTo::Agent,
+                Target::Nobody => return to_agent(self),
                 Target::Unclear => {
                     let picks = Picks::Handoff(Box::new(handoff.clone()));
                     let picker = Picker::new(picks, &self.listeners.ranked());
@@ -416,8 +426,15 @@ impl App {
                 Target::One(session) => session,
             },
         };
-        if let Some(reply) = self.listeners.take_reply(session.number) {
-            return HandTo::Session(reply, session);
+        // Only what goes now asks for its fix: what waits may never go.
+        if self.listeners.asks(session.number) {
+            if let Err(why) = self.ask_for_fix(handoff) {
+                self.failed(why);
+                return HandTo::Later;
+            }
+            if let Some(reply) = self.listeners.take_reply(session.number) {
+                return HandTo::Session(reply, session);
+            }
         }
         if self.listeners.waiting.is_empty() {
             self.message(format!("waiting for {}…", session.name));
@@ -440,9 +457,11 @@ impl App {
 
     /// A hand-over whose session was called away as its checkpoint was
     /// taken: another view handed it something, or it left. It waits for the
-    /// session to ask again, before those that came after it.
+    /// session to ask again, before those that came after it, and asks for
+    /// nothing meanwhile.
     pub(super) fn handed_back(&mut self, handoff: Handoff) {
         self.listeners_settled();
+        self.take_asked_back(&handoff.what.roots());
         if let To::Session { name, .. } = &handoff.to {
             self.message(format!("waiting for {name}…"));
         }

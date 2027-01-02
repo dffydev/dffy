@@ -885,6 +885,63 @@ fn a_thread_goes_to_the_agent_picked_from_the_handoffs() {
     );
 }
 
+/// A review goes to the agent named, which has to be able to; without one, to
+/// the config's agent when it can, else to the first that can. It's started as
+/// its `review` says, which the protocol's messages have for Claude.
+#[test]
+fn a_review_goes_to_an_agent_that_can_review() {
+    let init = |handoffs: &str| {
+        let answer = format!(r#"{{"protocol":1,"agents":[],"handoffs":[{handoffs}]}}"#);
+        Init::decode(&json::parse(answer.as_bytes()).expect("JSON"))
+    };
+    let messages = messages();
+    let said = messages.get("initialize").and_then(|of| of.get("result"));
+    let listed = Init::decode(said.expect("a result")).expect("decodes");
+    let commands = listed.reviewers.iter().map(|of| of.command("Review it"));
+    let claude = [
+        &*format!("{BIN}/claude"),
+        "Review it",
+        "--disallowedTools",
+        "Edit,Write,NotebookEdit",
+        "--settings",
+        r#"{"permissions":{"ask":["Bash","PowerShell","Monitor","WebFetch","mcp__*"]}}"#,
+    ];
+    assert_eq!(commands.collect::<Vec<_>>(), [claude.map(OsString::from)]);
+
+    let able = |name: &str, args: &str| {
+        format!(
+            r#"{{"name":"{name}","program":"/bin/{name}","args":["{{prompt}}"],"review":{{"args":{args}}}}}"#
+        )
+    };
+    let codex = r#"{"name":"codex","program":"/bin/codex","args":["{prompt}"]}"#;
+    let reads = r#"["{prompt}","--read"]"#;
+    let all = [
+        codex.to_owned(),
+        able("claude", reads),
+        able("pi", r#"["{prompt}"]"#),
+    ];
+    let all = init(&all.join(",")).expect("decodes");
+    let pick =
+        |named, config| pick_reviewer(&all.reviewers(config)?, named).map(|of| of.name.clone());
+    assert_eq!(pick(None, None), Ok("claude".to_owned()));
+    assert_eq!(pick(None, Some("pi")), Ok("pi".to_owned()));
+    assert_eq!(pick(Some("pi"), Some("claude")), Ok("pi".to_owned()));
+    assert_eq!(pick(None, Some("codex")), Ok("claude".to_owned()));
+    assert_eq!(
+        pick(Some("codex"), None),
+        Err("codex can't review a change; claude, pi".to_owned())
+    );
+    let none = init(codex).expect("decodes");
+    assert_eq!(
+        none.reviewers(None).map(|_| ()),
+        Err("dffy-agent lists no agent that can review a change; dffy doctor says why".to_owned())
+    );
+    assert_eq!(
+        init(&able("pi", "[]")).map(|_| ()),
+        Err("pi's review takes no prompt: no {prompt} argument".to_owned())
+    );
+}
+
 /// A handoff's command is its program and arguments, the prompt in place
 /// of `{prompt}`; one whose prompt goes on the clipboard has none of it.
 #[test]

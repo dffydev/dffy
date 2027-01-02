@@ -447,7 +447,7 @@ impl App {
                 .flat_map(|title| ["--part".to_owned(), title]),
         );
         words.extend(["--change".to_owned(), subject.name().to_owned()]);
-        words.extend(["--as".to_owned(), "<your name>".to_owned()]);
+        words.extend(["--as", request::YOUR_NAME].map(str::to_owned));
         words.extend(of.flags(self.checkpoint.map(|last| last.number)));
         words.extend(of.to_compare());
         // The command compares the whole change, so a piece is told by its
@@ -470,14 +470,7 @@ impl App {
             words.push("--".to_owned());
             words.extend(files);
         }
-        let quoted = words.iter().map(|word| match word.as_str() {
-            "<your name>" => word.clone(),
-            word => {
-                let quoted = crate::terminal::quote(word.as_bytes());
-                String::from_utf8_lossy(&quoted).into_owned()
-            }
-        });
-        let command = quoted.collect::<Vec<_>>().join(" ");
+        let command = request::command(&words);
         let line = request::handed(wanted, (some, &self.left_to_do(wanted)), &command);
         let before = self.checked().and_then(|checked| checked.last());
         self.checks.handed = Some(HandedOver {

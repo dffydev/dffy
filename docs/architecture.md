@@ -157,11 +157,11 @@ Layer 1 is the exception: `highlight` and `structural` store results through `ca
 | `output`, `print`, `render`, `columns` | Terminal facts and stdout or a pager; printed output, streamed file by file; the core's rows turned into cells, shared by printing and the viewer; how many columns text takes, which everything that places or cuts text measures by. |
 | `encode`, `json` | The one JSON form of the model, for `--json`, MCP and the control API ([json.md](json.md)), and `--json` as JSON Lines. |
 | `mcp` | `dffy mcp` ([mcp.md](mcp.md)). Its viewer tools go through `control::client`, and those for a walkthrough through what `dffy walkthrough` runs. |
-| `control` | The control API ([control.md](control.md)): dffyd's side (`server`), a viewer's registration (`viewer`), the side `dffy ctl` and MCP use (`client`), and `dffy comments listen` (`listen`). |
+| `control` | The control API ([control.md](control.md)): dffyd's side (`server`), a viewer's registration (`viewer`), the side `dffy ctl` and MCP use (`client`), `dffy comments listen` (`listen`), and `dffy comments send` (`send`), a view for the moment it takes, as dffyd hands a session's request to views only. |
 | `no_index` | When two arguments are paths to compare rather than revisions. |
 | `pager` | Pager mode, and `--color-only`. |
 | `plugin` | Finding plugins, in `dffy-plugins` beside the executable and then on `PATH`, and running them. |
-| `review` | The comments file, written under a lock, its threads and the review session. Nothing in it draws or reads keys: a word that points to an action carries a `Hint`, and the frontend names the key. |
+| `review` | The comments file, written under a lock, its threads, whose turn each is (`waiting`), and the review session. Nothing in it draws or reads keys: a word that points to an action carries a `Hint`, and the frontend names the key. |
 | `asked` | What the user asked their coding agent for ([asked.md](asked.md)): `hear` is `dffy asked add`, `kept` stores the prompts in `dffy/asked.json` of the worktree's git directory, `about` says which a diff is about. |
 | `copy` | A private copy of a change for an agent to read, written from what git stored, with nothing checked out. |
 | `locked`, `listed`, `ours` | Files more than one dffy writes, under a lock and replaced whole; and what this user's dffy kept in a repository. |
@@ -171,7 +171,7 @@ Layer 1 is the exception: `highlight` and `structural` store results through `ca
 | `tui` | The viewer. |
 | `daemon` | `dffyd`: the broker, its client and the socket protocol. It also serves the control socket. |
 | `navigator` | `dffy __navigate`, the helper process that holds a host's navigators and index, so its exit gives the memory back ([navigate.md](navigate.md)). |
-| `doctor`, `agents`, `rex`, `bench` | `dffy doctor`; `dffy agents` ([agents.md](agents.md)); `dffy rex` ([viewer.md](viewer.md#rexs-command-palette)); benchmark entry points. |
+| `doctor`, `agents`, `rex`, `bench` | `dffy doctor`; `dffy agents` ([agents.md](agents.md)); `dffy rex` ([rex.md](rex.md)), which writes `rex.lua`, the palette's actions, and `rex_block.lua`, the Review block, to Rex's config; benchmark entry points. |
 
 `plugin` and `review` hold dffy's side of the plugins:
 

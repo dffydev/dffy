@@ -555,8 +555,12 @@ fn a_walkthrough_that_was_removed_can_be_asked_for() {
 #[test]
 fn a_failed_hand_over_is_said_until_its_seen() {
     let mut f = Fixture::judged();
-    f.app
-        .handed_off(Err("claude couldn't start".to_owned()), None, None, None);
+    f.app.handed_off(
+        Err("claude couldn't start".to_owned()),
+        None,
+        None,
+        Err(Vec::new()),
+    );
     f.app.message = None;
     f.has("claude couldn't start");
     f.keys("j");
@@ -1378,7 +1382,7 @@ fn s_sends_the_fixes_now() {
             started: Ok("sent 2 threads to claude".to_owned()),
             left: None,
             unmarked: None,
-            reached: Some(Reached {
+            reached: Ok(Reached {
                 to: "claude".to_owned(),
                 roots,
             }),
@@ -1435,7 +1439,7 @@ fn fixes_with_no_answer_can_be_sent_again() {
         started: Ok("sent 2 threads to codex".to_owned()),
         left: None,
         unmarked: None,
-        reached: Some(Reached {
+        reached: Ok(Reached {
             to: "codex".to_owned(),
             roots: sent,
         }),
@@ -1524,7 +1528,7 @@ impl Fixture {
             started: Ok("sent to claude".to_owned()),
             left: None,
             unmarked: None,
-            reached: Some(Reached {
+            reached: Ok(Reached {
                 to: "claude".to_owned(),
                 roots,
             }),

@@ -5,7 +5,7 @@
     {"name":"claude","default":false,"mark":null,"still":"runs your own hooks","turns":true},
     {"name":"codex","default":true,"mark":"read-only sandbox","still":"can read your other files","with":"sonnet · low"}
   ],"handoffs":[
-    {"name":"claude","program":"@BIN@/claude","args":["{prompt}"]},
+    {"name":"claude","program":"@BIN@/claude","args":["{prompt}"],"review":{"args":["{prompt}","--disallowedTools","Edit,Write,NotebookEdit","--settings","{\"permissions\":{\"ask\":[\"Bash\",\"PowerShell\",\"Monitor\",\"WebFetch\",\"mcp__*\"]}}"]}},
     {"name":"codex","program":"@BIN@/codex","args":["{prompt}"]},
     {"name":"amp","program":"@BIN@/amp","args":[],"prompt":"clipboard"}
   ],"capabilities":{"beside":true,"untrusted":true,"said":true}}

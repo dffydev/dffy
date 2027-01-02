@@ -1409,6 +1409,11 @@ impl App {
         self.dirty = true;
     }
 
+    /// How many columns the viewer has.
+    pub(super) fn columns(&self) -> usize {
+        self.screen.width()
+    }
+
     /// Whether the tree is a panel beside the diff rather than over it.
     fn side_tree(&self) -> bool {
         self.screen.width() >= SIDE_TREE_WIDTH

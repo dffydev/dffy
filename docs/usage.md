@@ -21,7 +21,8 @@ dffy show [<rev>] [-- <path>...]
 dffy config [--default]
 dffy comments [--json | --markdown] [--session] [--open | --resolved] [--path <path>] [--branch <name> | --all-branches]
 dffy comments apply [--as <name>] | comments import <file> | comments rm --resolved [--branch <name> | --all-branches]
-dffy comments prompt [<id> | --open [--json]]
+dffy comments prompt [<id> | --open [--json]] | comments waiting [<dir>...]
+dffy comments send <id> [--to <session>] | comments send --list
 dffy comments listen --as <name> [--key <key>] [--takes walkthrough] | comments listening --key <key> [--edited | --sessions | [--moved] [--hook]]
 dffy walkthrough [show] [--json | --changes] [<rev>...] | walkthrough apply --as <name> [<rev>...] | walkthrough rm [<rev>...]
 dffy asked | asked rm <id>... | asked rm --all | asked add --as <name>
@@ -29,6 +30,7 @@ dffy <review-command> [<number>]    # e.g. dffy pr, with a review plugin set
 dffy mcp
 dffy ctl views | open <path>[:<line>[:old]] | focus <id> | selection | state | comment <path>:<line> <text> | apply-suggestion <id> | schema
 dffy agents setup [--agent <agent>] [--project] [--dry-run] [--force] | agents status|remove [--agent <agent>] [--project] | agents show
+dffy agents review [--with <agent>] [<rev>...] | agents review --list
 dffy agents claude listen|hook
 dffy rex install|status|remove
 dffy checkpoint
@@ -201,7 +203,7 @@ The threads come from `--comments <file>`, or with `--session` from the review s
 | `mcp` | A Model Context Protocol server for coding agents ([mcp.md](mcp.md)). |
 | `ctl` | Drives the running viewer in this working tree, or the one `--view <id>` names ([control.md](control.md)). |
 | `agents` | Installs, checks or removes the skill that teaches coding agents to use dffy ([agents.md](agents.md)). |
-| `rex` | Puts dffy's actions in the Rex terminal's command palette ([viewer.md](viewer.md#rexs-command-palette)). |
+| `rex` | Puts dffy's actions and its Review block in the Rex terminal ([rex.md](rex.md)). |
 | `daemon status`, `daemon stop` | Inspect or stop the watch broker, and with `--all` the listening sessions too ([watch.md](watch.md#dffyd)). |
 | `completions <shell>` | A shell completion script ([install.md](install.md#shell-completions)). |
 

@@ -27,6 +27,8 @@ const REPORT: Duration = Duration::from_secs(1);
 
 /// `dffy comments listen`: prints each prompt handed over in `dir`'s working
 /// tree as a line, that for a walkthrough too when it `explains` its change.
+/// A session that reviews is handed nothing: what it found would come back
+/// for it to fix.
 ///
 /// # Errors
 ///
@@ -43,7 +45,7 @@ pub(crate) fn listen(
                 leave();
             }
         })?;
-    let Some(worktree) = place(dir) else {
+    let Some(worktree) = place(dir).filter(|_| !crate::agents::in_review()) else {
         loop {
             thread::park();
         }

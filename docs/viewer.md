@@ -219,7 +219,7 @@ If a session of your agent listens in this working tree, it gets the thread ([Se
 
 Otherwise dffy starts the agent interactively, as you'd start it, with none of its own flags, so it asks before it edits as it always does. It starts on one line that points at the thread, never the thread's text. It can start Claude Code, Codex, Pi or Amp, whichever are on `PATH`.
 
-The agent starts in a new tab of your terminal, as `open_terminal` opens one, or else here, with the viewer suspended until it exits.
+In Rex the agent starts in a pane beside dffy's, or below it when dffy has fewer than 160 columns, and the keys stay with dffy. Elsewhere it starts in a new tab of your terminal, as `open_terminal` opens one, or else here, with the viewer suspended until it exits.
 
 Its edits are unstaged changes like yours, which `A`, `U` and `D` keep or undo per hunk. On someone else's review, fixing works only once the review is checked out.
 
@@ -238,6 +238,8 @@ If several sessions listen, the threads go to:
 - The one you picked before.
 - Else the only one that edited files here.
 - Else the one you pick from a list, by its title and what it last did.
+
+In a [finding](findings.md)'s thread that you wrote nothing in, `f` replies `Fix this.` for you as it's handed over, and takes that back when the thread reaches no agent. `dffy comments send --fix <id>` does the same as `f` from a shell ([comments.md](comments.md#sending-dffy-comments-send)).
 
 Only sessions in the viewer's own working tree count, since one in another worktree would change the wrong files. A session that changes directory counts where it is now, wherever it started.
 
@@ -695,13 +697,7 @@ It works in Rex, herdr, tmux, zellij, WezTerm, kitty with remote control on, Gho
 
 ### Rex's command palette
 
-`dffy rex install` puts dffy's actions in the command palette (`cmd+shift+p`) of the [Rex](https://www.superlogical.com/rex) terminal, under `Dffy`. Each works on the repository of the focused pane.
-
-```sh
-dffy rex install   # write the actions and load them in Rex
-dffy rex status    # are they there, and current?
-dffy rex remove    # take them out
-```
+`dffy rex install` puts dffy's actions in the command palette (`cmd+shift+p`) of the [Rex](https://www.superlogical.com/rex) terminal, under `Dffy`, and its [Review block](rex.md) in Rex. Each action works on the repository of the focused pane.
 
 `Dffy: Toggle`, for example, opens `dffy --watch` in a floating pane. The actions have no keys. To bind one, use `rex.bind` in Rex's config file. For example, to toggle dffy with `cmd+j`:
 
@@ -709,7 +705,9 @@ dffy rex remove    # take them out
 rex.bind("cmd+j", "dffy_toggle")
 ```
 
-The other names are `dffy_review`, `dffy_review_branch`, `dffy_since_checkpoint`, `dffy_reviews`, `dffy_checkpoint`, `dffy_goto_file`, `dffy_goto_thread` and `dffy_threads`. If you move dffy or change the review plugin, run `install` again. `status` shows the block it wrote as outdated until you do.
+`Dffy: Review with Agent…` starts a coding agent in a split to review the uncommitted changes, as [`dffy agents review`](agents.md#start-one-to-review) does. An agent that can still do something without asking you says what in the list. When an agent is still at work in the working tree, you can have the review wait in the Review block until it stops.
+
+The other names are `dffy_block`, `dffy_review`, `dffy_review_with_agent`, `dffy_review_branch`, `dffy_since_checkpoint`, `dffy_reviews`, `dffy_checkpoint`, `dffy_goto_file`, `dffy_goto_thread` and `dffy_threads`. If you move dffy or change the review plugin, run `install` again. `status` shows the lines it wrote as outdated until you do.
 
 ### Program status
 

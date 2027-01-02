@@ -118,6 +118,21 @@ pub(in crate::review::groups) fn review(wanted: &Wanted) -> Review {
     Review { top, end }
 }
 
+/// Where the command handed over has the name of whoever it's handed to.
+pub(crate) const YOUR_NAME: &str = "<your name>";
+
+/// `words` as a shell reads them, but for [`YOUR_NAME`].
+pub(crate) fn command(words: &[String]) -> String {
+    let quoted = words.iter().map(|word| {
+        if word == YOUR_NAME {
+            return word.clone();
+        }
+        let quoted = crate::terminal::quote(word.as_bytes());
+        String::from_utf8_lossy(&quoted).into_owned()
+    });
+    quoted.collect::<Vec<_>>().join(" ")
+}
+
 /// The line that a session is handed to check `wanted` of the change that
 /// `command` gives findings of, which it reads on stdin, with `some` files
 /// alone when the command names those, and what was `left` to do of what was

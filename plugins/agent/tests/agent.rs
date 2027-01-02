@@ -294,24 +294,46 @@ fn alive(pid: &str) -> bool {
 /// `initialize` lists the agents found that an ask can go to, and apart
 /// from them how a thread is handed to each agent found that runs
 /// interactively: Claude Code on its prompt as an argument, Amp, which no
-/// ask goes to, with its first message on the clipboard.
+/// ask goes to, with its first message on the clipboard. One that can start
+/// without its tools that edit says how, and is given what has it ask before
+/// each command, whatever the user's settings allow. Pi can't review where
+/// that can't be written.
 #[test]
 fn initialize_lists_the_agents_and_the_handoffs_found() {
     let f = Fixture::new();
-    f.claude().amp();
+    f.claude().pi().amp();
     let (session, init) = f.session(None);
     session.close();
+    let ask_first = f.path(".cache/dffy-agent/ask-first.js");
+    let script = fs::read_to_string(&ask_first).expect("written");
+    assert_eq!(script, include_str!("../src/ask-first.js"));
     assert_eq!(
         init,
         json!({"protocol": 1, "version": env!("CARGO_PKG_VERSION"),
         "capabilities": {"beside": true, "untrusted": true, "said": true},
-        "agents": [{"name": "claude", "default": true, "mark": null,
-            "still": "runs your own hooks", "turns": true}],
+        "agents": [
+            {"name": "claude", "default": true, "mark": null,
+                "still": "runs your own hooks", "turns": true},
+            {"name": "pi", "default": false, "mark": "read-only tools",
+                "still": "can read your files, runs your extensions"},
+        ],
         "handoffs": [
-            {"name": "claude", "program": f.bin("claude"), "args": ["{prompt}"]},
+            {"name": "claude", "program": f.bin("claude"), "args": ["{prompt}"],
+                "review": {"args": ["{prompt}", "--disallowedTools", "Edit,Write,NotebookEdit",
+                "--settings", r#"{"permissions":{"ask":["Bash","PowerShell","Monitor","WebFetch","mcp__*"]}}"#]}},
+            {"name": "pi", "program": f.bin("pi"), "args": ["{prompt}"],
+                "review": {"args": ["{prompt}", "--exclude-tools", "edit,write",
+                    "--extension", ask_first]}},
             {"name": "amp", "program": f.bin("amp"), "args": [], "prompt": "clipboard"},
         ]})
     );
+
+    fs::remove_dir_all(f.path(".cache")).expect("remove");
+    fs::write(f.path(".cache"), "").expect("write");
+    let (session, init) = f.session(None);
+    session.close();
+    let reviews = |at: usize| init["handoffs"][at].get("review").is_some();
+    assert_eq!([reviews(0), reviews(1)], [true, false], "{init}");
 }
 
 #[test]

@@ -11,7 +11,7 @@ dffy doctor --verbose    # every check on its own line
 dffy doctor --json       # one JSON object, for bug reports and scripts
 ```
 
-Each row is one thing dffy uses: git, the repository, file watching, speed, the terminal, multiplexer, copying, color, the config, theme, pager, cache, `dffyd`, plugins, agents, dffy's Claude Code plugin and dffy's agent skill.
+Each row is one thing dffy uses: git, the repository, file watching, speed, the terminal, multiplexer, copying, color, [Rex's Review block](rex.md) once it's installed, the config, theme, pager, cache, `dffyd`, plugins, agents, dffy's Claude Code plugin and dffy's agent skill.
 
 A `✓` passes, `!` is a warning, `✗` a failure and `·` information. Problems come with a `hint:` line.
 

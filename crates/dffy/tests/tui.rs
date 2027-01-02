@@ -6641,6 +6641,41 @@ impl Sessions {
         cmd
     }
 
+    /// What dffy prints in `dir`, with `input` on its stdin.
+    #[track_caller]
+    fn gives(&self, dir: &Path, args: &[&str], input: &str) -> String {
+        use std::io::Write as _;
+        let mut child = self
+            .dffy(dir, args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("dffy runs");
+        let mut stdin = child.stdin.take().expect("stdin");
+        // One that reads no stdin may be gone by now.
+        stdin.write_all(input.as_bytes()).ok();
+        drop(stdin);
+        let out = child.wait_with_output().expect("waits");
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).expect("utf-8")
+    }
+
+    /// The ids of two findings on README.md, by `pi`, the first the worse.
+    fn two_findings(&self, dir: &Path) -> [String; 2] {
+        let finding = |check: &str| {
+            format!(
+                r#"{{"path":"README.md","side":"new","start":1,"end":1,"check":"{check}","says":"It's off ({check}).","because":"B.","harm":"wrong","known":"ran"}}"#
+            )
+        };
+        let findings = format!("[{},{}]", finding("wrong"), finding("unsafe"));
+        self.gives(dir, &["findings", "apply", "--as", "pi"], &findings);
+        let ids: Vec<String> = comments_kept(dir)
+            .iter()
+            .map(|of| of[7..23].to_owned())
+            .collect();
+        ids.try_into().expect("two comments")
+    }
+
     /// `command` as a shell runs it, with this dffy on PATH.
     fn sh(&self, dir: &Path, command: &str) -> Command {
         let dffy = self.bin.path().join("dffy");
@@ -6764,6 +6799,197 @@ fn every_key_hands_over_to_a_listening_session() {
     term.send("\r");
     assert_eq!(claude.line(3), claude.lines()[1]);
     assert!(!sessions.started(), "an agent started");
+    term.send("q");
+    assert!(term.wait_exit().success());
+}
+
+/// The comments in the local review's file, each a line of it.
+fn comments_kept(dir: &Path) -> Vec<String> {
+    let file = std::fs::read_to_string(dir.join(".git/dffy/comments.json")).expect("read");
+    let of = file.lines().filter(|line| line.starts_with("{\"id\""));
+    of.map(str::to_owned).collect()
+}
+
+/// `f` in a viewer and `dffy comments send` hand a thread over the same way:
+/// the same line, after a checkpoint, and a finding with no words of yours
+/// gets the same ones first, as what an agent found isn't what to do.
+#[test]
+fn a_viewer_and_the_command_send_a_thread_alike() {
+    let repo = repo();
+    let dir = repo.path();
+    let sessions = Sessions::new();
+    let [by_viewer, by_command] = &sessions.two_findings(dir);
+    let checkpoints = || {
+        let refs = git_out(dir, &["for-each-ref", "refs/worktree/dffy/checkpoints/"]);
+        String::from_utf8_lossy(&refs).lines().count()
+    };
+    let send = |args: &[&str]| {
+        let args = [&["comments", "send", "--fix", by_command], args].concat();
+        sessions.dffy(dir, &args).output().expect("send runs")
+    };
+
+    let nobody = send(&[]);
+    let said = String::from_utf8_lossy(&nobody.stderr).into_owned();
+    assert!(
+        said.contains("no session listens for threads in "),
+        "{said}"
+    );
+    assert_eq!(comments_kept(dir).len(), 2, "nothing is asked");
+
+    let claude = sessions.listen(dir, "claude");
+    let mut term = sessions.view(dir, &[]);
+    term.wait_for("the finding", |t| t.contains("It's off (wrong)."));
+    term.wait_for("the viewer to register", |_| {
+        let focus = sessions.dffy(dir, &["ctl", "focus", by_viewer]).output();
+        focus.expect("dffy ctl runs").status.success()
+    });
+    panel_says(&mut term, "Send to claude");
+    term.send("f");
+    let line = claude.line(1);
+    status_shows(&mut term, "sent the thread to claude");
+    assert_eq!(checkpoints(), 1);
+
+    let out = send(&[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "sent the thread to claude\n"
+    );
+    assert_eq!(claude.line(2), line.replace(by_viewer, by_command));
+    assert_eq!(checkpoints(), 2);
+
+    let asks = |root: &String| {
+        let replies = comments_kept(dir).into_iter();
+        let replies = replies.filter(|of| of.contains(&format!("\"in_reply_to\":\"{root}\"")));
+        let said = replies.map(|of| {
+            let (_, text) = of.split_once("\"text\":").expect("a text");
+            let (text, rest) = text.split_once("\"created\":").expect("a time");
+            let (_, rest) = rest.split_once(',').expect("more");
+            format!("{text}{rest}").replace(root.as_str(), "")
+        });
+        let said = said.map(|of| of.trim_end_matches(',').to_owned());
+        said.collect::<Vec<_>>()
+    };
+    let by_f = asks(by_viewer);
+    assert!(
+        by_f.len() == 1 && by_f[0].starts_with("\"Fix this.\""),
+        "{by_f:?}"
+    );
+    assert_eq!(by_f, asks(by_command));
+
+    let waiting = sessions.gives(dir, &["comments", "waiting"], "");
+    let with_claude = waiting.matches(r#""sent":{"to":"claude","at":"#).count();
+    assert_eq!(
+        (waiting.matches(r#""turn":"sent""#).count(), with_claude),
+        (2, 2),
+        "{waiting}"
+    );
+
+    // Sent again, it has the user's words already. Of two sessions, the one
+    // that edited here gets it, or the one named.
+    let codex = sessions.listen(dir, "codex");
+    panel_says(&mut term, "Send to a session");
+    let unclear = send(&[]);
+    let said = String::from_utf8_lossy(&unclear.stderr).into_owned();
+    assert!(
+        said.contains("2 sessions listen here")
+            && said.contains("claude")
+            && said.contains("codex"),
+        "{said}"
+    );
+    assert!(send(&["--to", "codex"]).status.success());
+    assert_eq!(codex.line(1), claude.lines()[1]);
+    assert_eq!(asks(by_command).len(), 1);
+    sessions.edited(dir, "claude");
+    assert!(send(&[]).status.success());
+    assert_eq!(claude.line(3), claude.lines()[1]);
+    term.send("q");
+    assert!(term.wait_exit().success());
+}
+
+/// A thread that was sent is the agent's until it answers, and then the user's
+/// again, before those nobody sent.
+#[test]
+fn a_thread_sent_is_the_agents_turn_until_it_answers() {
+    let repo = repo();
+    let dir = repo.path();
+    let sessions = Sessions::new();
+    let [first, second] = &sessions.two_findings(dir);
+    let turns = || {
+        let waiting = sessions.gives(dir, &["comments", "waiting"], "");
+        let threads = waiting.split("{\"id\":\"").skip(1).map(|of| {
+            let (id, rest) = of.split_once("\",\"turn\":\"").expect("a turn");
+            let (turn, _) = rest.split_once('"').expect("its end");
+            (id.to_owned(), turn.to_owned())
+        });
+        threads.collect::<Vec<_>>()
+    };
+    let is = |id: &String, turn: &str| (id.clone(), turn.to_owned());
+
+    let claude = sessions.listen(dir, "claude");
+    let start = Instant::now();
+    let listed = loop {
+        let listed = sessions.gives(dir, &["comments", "send", "--list"], "");
+        if !listed.is_empty() {
+            break listed;
+        }
+        assert!(start.elapsed() < TIMEOUT, "it never listened");
+    };
+    assert_eq!(listed, "claude  claude · started just now\n");
+    // What an agent found isn't the user's to ask until they say so.
+    let refused = sessions.dffy(dir, &["comments", "send", second]).output();
+    let said = String::from_utf8(refused.expect("send runs").stderr).expect("utf-8");
+    assert!(
+        said.contains("you wrote nothing in this") && !said.contains("--fix"),
+        "{said}"
+    );
+    // Nor is it for who reviews to say so.
+    let mut reviewer = sessions.dffy(dir, &["comments", "send", "--fix", second]);
+    let refused = reviewer.env("DFFY_REVIEWER", "1").output();
+    let said = String::from_utf8(refused.expect("send runs").stderr).expect("utf-8");
+    assert!(said.contains("a review sends no threads"), "{said}");
+    assert_eq!(turns(), [is(first, "new"), is(second, "new")]);
+    sessions.gives(dir, &["comments", "send", "--fix", second], "");
+    claude.line(1);
+    assert_eq!(turns(), [is(first, "new"), is(second, "sent")]);
+
+    let fixed =
+        format!(r#"[{{"op":"add","comment":{{"in_reply_to":"{second}","text":"Fixed."}}}}]"#);
+    sessions.gives(dir, &["comments", "apply", "--as", "claude"], &fixed);
+    assert_eq!(turns(), [is(second, "answered"), is(first, "new")]);
+}
+
+/// A session started to review is never offered a thread, whatever listens in
+/// it: one beside it that isn't gets them without being picked.
+#[test]
+fn a_reviewers_session_takes_no_threads() {
+    let repo = repo();
+    let dir = repo.path();
+    let sessions = Sessions::new();
+    let listeners = [
+        &["comments", "listen", "--as", "reviewer"][..],
+        &["agents", "claude", "listen"],
+    ];
+    let reviewers = listeners.map(|args| {
+        let child = sessions
+            .dffy(dir, args)
+            .env("DFFY_REVIEWER", "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        Listening::of(child.expect("dffy listens"))
+    });
+    let mut term = sessions.view(dir, &[]);
+    write_thread(&mut term, "Spell it out");
+    let writer = sessions.listen(dir, "codex");
+    panel_says(&mut term, "Send open threads to codex");
+    term.send("f");
+    assert!(writer.line(1).starts_with("Address dffy review thread "));
+    for mut reviewer in reviewers {
+        assert_eq!(reviewer.lines(), Vec::<String>::new());
+        let ended = reviewer.child.try_wait().expect("waits");
+        assert_eq!(ended, None, "its end would wake the session");
+    }
     term.send("q");
     assert!(term.wait_exit().success());
 }

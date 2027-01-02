@@ -2,6 +2,24 @@
 
 Plugins and features marked experimental can still change between releases.
 
+## Unreleased
+
+### Added
+
+- `dffy agents review` starts Claude Code or Pi in your terminal to review your change, without its tools that edit files. It asks you before each command there, whatever you let it run elsewhere. See [agents.md](docs/agents.md#start-one-to-review).
+- `Dffy: Review with Agent…` in Rex's command palette does the same in a split. Run `dffy rex install` again to get it. See [viewer.md](docs/viewer.md#rexs-command-palette).
+- A Review block for Rex 1.1 shows what your agents are doing and which threads wait for you. You can read, answer, resolve and send them there, and start reviews. Run `dffy rex install` again, then `Dffy: Show Review Block`. See [rex.md](docs/rex.md).
+- `dffy comments send <id>` hands a thread to your agent's session that listens, as `f` does in the viewer. With `--fix` it asks for a finding's fix in your name. See [comments.md](docs/comments.md#sending-dffy-comments-send).
+- `dffy comments waiting` prints whose turn each open thread is, as JSON. See [comments.md](docs/comments.md#whose-turn-it-is-dffy-comments-waiting).
+- `dffy doctor` says when Rex couldn't start the Review block. See [troubleshooting.md](docs/troubleshooting.md#dffy-doctor).
+
+### Changed
+
+- `f` on a finding's thread that you wrote nothing in replies `Fix this.` for you, and takes that back when no agent gets it. See [viewer.md](docs/viewer.md#sending-to-a-running-session).
+- In Rex, `f` and `h` start a new agent in a pane beside dffy instead of a new tab. See [viewer.md](docs/viewer.md#fixing-with-an-agent).
+- In Rex, `Dffy: Go to Thread…` and `Dffy: Open Threads…` open dffy below a narrow pane instead of beside it, and say so when the thread's file isn't in the change any more.
+- In Rex, a thread on an untracked file opens at the thread instead of on another file.
+
 ## 0.16.2 (2026-12-31)
 
 ### Changed

@@ -22,9 +22,10 @@ const ASK: &str = "DFFY_ASK";
 
 /// Keeps the prompt in `input`, as the user's to `agent`, when `keep` says to:
 /// the JSON that hooks get, whose `prompt` it is, and whose `cwd` is where
-/// it was typed, unless `dir` says.
+/// it was typed, unless `dir` says. What a session that reviews is told asks
+/// for no change.
 pub(crate) fn hear(dir: Option<&Path>, agent: &str, input: &[u8], keep: bool) {
-    if keep && std::env::var_os(ASK).is_none() {
+    if keep && std::env::var_os(ASK).is_none() && !crate::agents::in_review() {
         keep_prompt(dir, agent, input, SystemTime::now());
     }
 }

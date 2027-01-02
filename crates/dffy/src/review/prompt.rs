@@ -17,7 +17,7 @@ use std::path::Path;
 use dffy_core::annotation::{Anchor, Since};
 use dffy_core::diff::{Hunk, LineKind, Text};
 use dffy_core::document::Side;
-use dffy_core::git::FileDiff;
+use dffy_core::git::{FileDiff, Repo};
 use dffy_core::highlight::{self, Scopes};
 
 use super::model::At;
@@ -101,6 +101,20 @@ pub(crate) enum Kept<'a> {
     /// A file `--comments` names, a review's too: `--session` reads
     /// whichever review any viewer of the repository opened last.
     File(&'a Path),
+}
+
+impl<'a> Kept<'a> {
+    /// Of `file`, an absolute path as its reader may be in another
+    /// directory, for an agent in `repo`'s working tree.
+    pub(crate) fn of(repo: &Repo, file: &'a Path) -> Self {
+        let local = super::local_file(repo).ok().flatten();
+        let local = local.map(|local| std::path::absolute(&local).unwrap_or(local));
+        if local.as_deref() == Some(file) {
+            Self::Local
+        } else {
+            Self::File(file)
+        }
+    }
 }
 
 /// What the user's own coding agent starts with to work on thread `id`:

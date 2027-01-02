@@ -60,7 +60,7 @@ use dffy_core::overview::{self, Overview, Size, Touch};
 
 pub(crate) use self::checks::{Came, Check, doubts};
 pub(crate) use self::kind::{Found, Kind, LeftOf, listed};
-pub(crate) use self::marks::{Deciding, Done, Marks};
+pub(crate) use self::marks::{Asked, Deciding, Done, Marks, ask_to_fix, unasked};
 pub(crate) use self::settle::{Basis, Settled};
 use super::findings::Others;
 use super::rounds::unresolved;

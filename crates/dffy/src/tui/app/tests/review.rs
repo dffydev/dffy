@@ -1513,7 +1513,7 @@ fn on_a_detected_review_new_comments_go_to_the_local_file() {
         started: Ok("sent 1 thread to claude".to_owned()),
         left: Some(1),
         unmarked: None,
-        reached: None,
+        reached: Err(Vec::new()),
     });
     app.resize(200, 30);
     assert!(

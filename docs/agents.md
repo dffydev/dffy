@@ -44,6 +44,27 @@ The skill only tells the agent to run `dffy agents show`, so the guide always ma
 | `--dry-run` | Print what `setup` or `remove` would do, and do nothing. |
 | `--json` | Print the result as JSON. |
 
+## Start one to review
+
+`dffy agents review` starts an agent in this terminal to review your change, in a session like any other, with nothing to type. It gives what it finds with [`dffy findings apply`](findings.md), so that shows in the viewer as it comes.
+
+```sh
+dffy agents review                 # the uncommitted changes
+dffy agents review --with pi       # with another agent
+dffy agents review main..          # a branch
+dffy agents review --list          # who can review
+```
+
+It needs the [agent plugin](plugins.md#agent-plugins), and works with Claude Code and Pi. Without `--with` it's the agent that [`agent`](config.md) names, if that one can review, else the first listed. The review is for what `everything` on the overview's [`C` list](viewer.md#checking-a-change) is for.
+
+Codex can't be started this way: its sandbox keeps it from saving what it finds.
+
+The agent starts without its tools that edit files: `Edit`, `Write` and `NotebookEdit` for Claude Code, `edit` and `write` for Pi. It keeps its shell, as running the code finds the most.
+
+Be careful: a command can still change files, and running the code can leave some behind. The agent asks you before every one, whatever you let it run outside a review. So it does before it uses an MCP tool or fetches a page. Pi also lets you allow all others in the review at once.
+
+A session started to review is never sent a thread and can't [send one](comments.md#sending-dffy-comments-send), and its prompts aren't kept as what you asked for. Start another to have something fixed.
+
 ## Claude Code
 
 dffy's Claude Code plugin makes every Claude Code session listen for threads. When you press `f` or `h` in the viewer, the thread goes to a session already running in the same working tree instead of a new agent ([viewer.md](viewer.md#sending-to-a-running-session)). When you press `` ` ``, the session that edited files there explains its change ([walkthrough.md](walkthrough.md#from-the-session-that-made-the-change)).

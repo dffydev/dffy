@@ -6,7 +6,7 @@ use std::io::{self, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dffy_core::git::Repo;
 
@@ -95,9 +95,34 @@ impl Client {
         }
     }
 
-    /// Asks `method` and waits for its answer; notifications that come
-    /// first are skipped.
+    /// The next message, if one comes before `until`.
+    pub(super) fn next_until(&mut self, until: Instant) -> Option<Value> {
+        let left = until.checked_duration_since(Instant::now())?;
+        // None left would wait for good.
+        let wait = left.max(Duration::from_millis(1));
+        self.reader.get_ref().set_read_timeout(Some(wait)).ok()?;
+        let next = self.receive().ok();
+        self.reader.get_ref().set_read_timeout(Some(ANSWER)).ok()?;
+        next
+    }
+
+    /// Answers request `id`, which dffyd handed over.
+    pub(super) fn answer(&mut self, id: u64, result: Value) -> io::Result<()> {
+        let answer = super::answer(&number(id), Ok(result));
+        self.writer.write_all(answer.as_bytes())
+    }
+
+    /// Asks `method` and waits for its answer; what comes first is skipped.
     pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value, Fault> {
+        self.call_seeing((method, params), |_| {})
+    }
+
+    /// [`Client::call`], with `see` given what comes before the answer.
+    pub(super) fn call_seeing(
+        &mut self,
+        (method, params): (&str, Value),
+        mut see: impl FnMut(&Value),
+    ) -> Result<Value, Fault> {
         self.next += 1;
         let id = number(self.next);
         let request = object(vec![
@@ -120,7 +145,9 @@ impl Client {
             .map_err(|e| lost(&e))?;
         loop {
             let answer = self.receive().map_err(|e| lost(&e))?;
-            if answer.get("id") != Some(&id) {
+            // A request dffyd hands over may have the same id.
+            if answer.get("id") != Some(&id) || answer.get("method").is_some() {
+                see(&answer);
                 continue;
             }
             if let Some(error) = answer.get("error") {

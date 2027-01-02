@@ -39,8 +39,10 @@ nix = { version = "0.28.0", default-features = false, features = ["event", "sock
 [dev-dependencies]
 divan = "0.1.21"
 insta = "1.49.0"
+mlua = { version = "0.12.3", features = ["lua51", "serde", "vendored"] }
 portable-pty = "0.9.0"
 proptest = "1.12.0"
+serde_json = "1.0.154"
 tempfile = "3.27.0"
 vt100 = "0.18.1"
 

@@ -2816,7 +2816,7 @@ fn comments_are_listed_and_removed_by_branch_state_and_path() {
         (&["comments", "--open", "rm", "--resolved"], "for listing"),
         (
             &["comments", "--open", "listen", "--as", "claude"],
-            "rm or listen",
+            "waiting or listen",
         ),
         (&["comments", "--json", "--open"], "cannot be used with"),
     ] {
@@ -2824,6 +2824,39 @@ fn comments_are_listed_and_removed_by_branch_state_and_path() {
         assert!(!out.status.success(), "{args:?}");
         assert!(stderr(&out).contains(error), "{args:?}: {}", stderr(&out));
     }
+}
+
+/// A working tree whose comments file can't be read says so, with the file to
+/// watch for it, and hides no other's threads.
+#[test]
+fn a_broken_comments_file_hides_no_other_trees_threads() {
+    let (broken, fine) = (repo(), repo());
+    for (dir, file) in [
+        (broken.path(), "{"),
+        (
+            fine.path(),
+            r#"{"version":1,"comments":[
+{"id":"c1","path":"a.rs","text":"Look","author":"pi","created":"2026-11-17T10:00:00Z"}
+]}"#,
+        ),
+    ] {
+        write(dir, ".git/dffy/comments.json", file);
+    }
+    let trees = [broken.path(), fine.path()].map(|dir| dir.to_str().expect("utf-8"));
+    let out = dffy(fine.path(), &["comments", "waiting", trees[0], trees[1]]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let printed = stdout(&out);
+    let (first, second) = printed.split_once("},{\"root\"").expect("two trees");
+    assert!(
+        first.contains(r#""error":""#)
+            && first.contains(r#"comments.json""#)
+            && first.ends_with(r#""threads":[],"others":[]"#),
+        "{first}"
+    );
+    assert!(
+        second.contains(r#""others":["c1"]"#) && !second.contains("error"),
+        "{second}"
+    );
 }
 
 /// What a comment holds can't pass for one of yours in what an agent reads:
@@ -3335,10 +3368,11 @@ fn read(path: &Path) -> String {
 
 const REX_BINDING: &str = "rex.bind(\"cmd+d\", \"pane.split\", { direction = \"right\" })\n";
 
-/// `install` writes the actions beside init.lua and a block in init.lua
-/// that loads them with this dffy, checks the file and reloads Rex. Again
-/// it changes nothing, and it updates a block naming another dffy.
-/// `remove` leaves init.lua as it was before.
+/// `install` writes the actions and the Review block beside init.lua, and
+/// lines in init.lua that load them with this dffy, checks the file, reloads
+/// Rex and waits for the Review block to run. Again it changes nothing, and it
+/// updates lines naming another dffy. `remove` leaves init.lua as it was
+/// before.
 #[test]
 fn rex_install_status_and_remove() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -3355,12 +3389,14 @@ fn rex_install_status_and_remove() {
     };
     insta::assert_snapshot!(rex(&["status"]), @r"
     missing   ~/.config/rex/plugins/dffy/init.lua  the actions
-    missing   ~/.config/rex/init.lua  the block that loads them
+    missing   ~/.config/rex/plugins/dffy/block.lua  the Review block
+    missing   ~/.config/rex/init.lua  the lines that load them
     ");
 
     insta::assert_snapshot!(rex(&["install"]), @r#"
     created   ~/.config/rex/plugins/dffy/init.lua  the actions
-    added     ~/.config/rex/init.lua  the block that loads them
+    created   ~/.config/rex/plugins/dffy/block.lua  the Review block
+    added     ~/.config/rex/init.lua  the lines that load them
     reloaded  Rex's config: search "Dffy" in its command palette
     "#);
     let exe = env!("CARGO_BIN_EXE_dffy");
@@ -3377,12 +3413,17 @@ fn rex_install_status_and_remove() {
     assert!(read(&plugin).contains("rex.action"));
     assert_eq!(
         std::fs::read_to_string(b.join("calls")).expect("rex ran"),
-        format!("config check --json {}\nconfig reload\n", init.display())
+        format!(
+            "config check --json {}\nconfig reload\n{}",
+            init.display(),
+            "api call server.status {} --autostart=false\n".repeat(2)
+        )
     );
 
     insta::assert_snapshot!(rex(&["install"]), @r#"
     current   ~/.config/rex/plugins/dffy/init.lua  the actions
-    current   ~/.config/rex/init.lua  the block that loads them
+    current   ~/.config/rex/plugins/dffy/block.lua  the Review block
+    current   ~/.config/rex/init.lua  the lines that load them
     reloaded  Rex's config: search "Dffy" in its command palette
     "#);
     assert_eq!(read(&init).matches("-- >>> dffy >>>").count(), 1);
@@ -3390,7 +3431,8 @@ fn rex_install_status_and_remove() {
     std::fs::write(&init, read(&init).replace(exe, "/old/bin/dffy")).expect("edit");
     insta::assert_snapshot!(rex(&["status"]), @r"
     current   ~/.config/rex/plugins/dffy/init.lua  the actions
-    outdated  ~/.config/rex/init.lua  the block that loads them
+    current   ~/.config/rex/plugins/dffy/block.lua  the Review block
+    outdated  ~/.config/rex/init.lua  the lines that load them
     ");
     let updated = rex(&["install"]);
     assert!(
@@ -3401,7 +3443,8 @@ fn rex_install_status_and_remove() {
 
     insta::assert_snapshot!(rex(&["remove"]), @r#"
     removed   ~/.config/rex/plugins/dffy/init.lua  the actions
-    removed   ~/.config/rex/init.lua  the block that loads them
+    removed   ~/.config/rex/plugins/dffy/block.lua  the Review block
+    removed   ~/.config/rex/init.lua  the lines that load them
     reloaded  Rex's config
     "#);
     assert_eq!(read(&init), REX_BINDING);
@@ -3454,9 +3497,10 @@ fn rex_install_puts_everything_back_when_the_check_fails() {
     let refused = dffy_rex(d, h, b, &["install"]);
     assert_eq!(refused.status.code(), Some(128));
     insta::assert_snapshot!(stderr(&refused), @r"
-    error: rex config check failed, so ~/.config/rex/init.lua and ~/.config/rex/plugins/dffy/init.lua are as they were:
+    error: rex config check failed, so ~/.config/rex/init.lua and ~/.config/rex/plugins/dffy are as they were:
     init.lua:2: rex.bind: expected a string, got table
     ");
+    assert!(!h.join(".config/rex/plugins/dffy/block.lua").exists());
     assert_eq!(read(&h.join(".config/rex/init.lua")), REX_BINDING);
     assert_eq!(
         read(&h.join(".config/rex/plugins/dffy/init.lua")),
@@ -3464,6 +3508,53 @@ fn rex_install_puts_everything_back_when_the_check_fails() {
     );
     let calls = std::fs::read_to_string(b.join("calls")).expect("rex ran");
     assert!(!calls.contains("reload"), "{calls}");
+}
+
+/// A Review block that Rex can't start has every file put back as it was and
+/// Rex read them again, with why it failed. `dffy doctor` says so of one that
+/// fails later. A Rex without blocks gets the actions, and isn't asked.
+#[test]
+fn rex_install_puts_everything_back_when_the_review_block_fails() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let home = tempfile::tempdir().expect("home");
+    let bin = rex_stub();
+    let (d, h, b) = (dir.path(), home.path(), bin.path());
+    write(h, ".config/rex/init.lua", REX_BINDING);
+    let older = "-- an older dffy's\n";
+    write(h, ".config/rex/plugins/dffy/block.lua", older);
+    let fails = r#""availability":{"state":"unavailable","reason":"plugin_failed"},"last_error":{"message":"the plugin refused to start","plugin_message":"plugins/dffy/block.lua:1: broken"}"#;
+    std::fs::write(b.join("block-fails"), fails).expect("write");
+    let calls = || std::fs::read_to_string(b.join("calls")).expect("rex ran");
+
+    let refused = dffy_rex(d, h, b, &["install"]);
+    assert_eq!(refused.status.code(), Some(128));
+    insta::assert_snapshot!(stderr(&refused), @r"
+    error: Rex couldn't start the Review block, so ~/.config/rex/init.lua and ~/.config/rex/plugins/dffy are as they were:
+    plugins/dffy/block.lua:1: broken
+    ");
+    assert_eq!(read(&h.join(".config/rex/init.lua")), REX_BINDING);
+    assert_eq!(read(&h.join(".config/rex/plugins/dffy/block.lua")), older);
+    assert!(!h.join(".config/rex/plugins/dffy/init.lua").exists());
+    assert!(calls().ends_with("config reload\n"), "{}", calls());
+
+    std::fs::write(b.join("old-rex"), "").expect("write");
+    std::fs::write(b.join("calls"), "").expect("write");
+    let installed = dffy_rex(d, h, b, &["install"]);
+    assert!(installed.status.success(), "{}", stderr(&installed));
+    assert!(!calls().contains("server.status"), "{}", calls());
+
+    let mut doctor = dffy_cmd(d, &["doctor"]);
+    (doctor.env("HOME", h).env("REX_BIN_DIR", b).env("STUB", b))
+        .env("REX_CONFIG", h.join(".config/rex/init.lua"));
+    std::fs::write(b.join("started"), "").expect("write");
+    let said = stdout(&doctor.output().expect("spawn dffy"));
+    assert!(
+        said.contains("! rex") && said.contains("plugins/dffy/block.lua:1: broken"),
+        "{said}"
+    );
+    std::fs::remove_file(b.join("block-fails")).expect("remove");
+    let said = stdout(&doctor.output().expect("spawn dffy"));
+    assert!(said.contains("✓ rex"), "{said}");
 }
 
 /// Without `rex`, `install` still writes, creating init.lua, and says how
@@ -3478,7 +3569,8 @@ fn rex_install_without_rex_says_to_reload() {
     assert!(installed.status.success(), "{}", stderr(&installed));
     insta::assert_snapshot!(stdout(&installed), @r"
     created   ~/.config/rex/plugins/dffy/init.lua  the actions
-    added     ~/.config/rex/init.lua  the block that loads them
+    created   ~/.config/rex/plugins/dffy/block.lua  the Review block
+    added     ~/.config/rex/init.lua  the lines that load them
     rex wasn't found: run rex config reload to load the change
     ");
     assert!(read(&h.join(".config/rex/init.lua")).starts_with("-- >>> dffy >>>\n"));

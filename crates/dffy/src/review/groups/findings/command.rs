@@ -13,8 +13,8 @@ use dffy_core::document::Side;
 use dffy_core::git::{FileChange, Revisions, WhichCheckpoint};
 
 use super::super::{Subject, kept};
-use super::checks::{AskedFor, From, Ran};
-use super::{Added, Files};
+use super::checks::{self, AskedFor, EVERYTHING, From, Ran};
+use super::{Added, Files, request};
 use crate::cli::{FindingsAction, FindingsArgs};
 use crate::plugin::json::{self, Value};
 use crate::print::{self, Plan, Summary, Target};
@@ -195,6 +195,39 @@ pub(crate) fn write(
     let kept = subject.keep_checked(ran, asked, some);
     kept.map_err(|why| Error::fatal(format!("that it was checked isn't kept: {why}")))?;
     Ok(added)
+}
+
+/// The line that has an agent check everything in the change of `revs`, for
+/// the findings kept in `file`, and the top of the working tree to start it
+/// in.
+pub(crate) fn to_review(
+    (dir, file): (Option<&Path>, Option<&Path>),
+    revs: &[String],
+    ctx: &Ctx,
+) -> Result<(PathBuf, String), Error> {
+    let revisions = Revisions {
+        revs: revs.to_vec(),
+        ..Revisions::default()
+    };
+    let plan = print::prepare(dir, &Target::Diff(&revisions), &[], Summary::Diff, false)?;
+    let root = (plan.repo.workdir())
+        .ok_or(dffy_core::git::Error::NoWorktree)?
+        .to_owned();
+    if changes(&plan, ctx)?.0.is_empty() {
+        return Err(Error::fatal("there's nothing to review: no changes here"));
+    }
+    let mut words = vec!["dffy".to_owned()];
+    if file.is_some() {
+        let file = crate::comments_file(dir, file, None)?;
+        words.extend(["--comments".to_owned(), file.display().to_string()]);
+    }
+    let apply = ["findings", "apply", "--checked", EVERYTHING, "--as"];
+    words.extend(apply.map(str::to_owned));
+    words.push(request::YOUR_NAME.to_owned());
+    words.extend_from_slice(revs);
+    let wanted = checks::choices(&ctx.config.review_with).swap_remove(0);
+    let command = request::command(&words);
+    Ok((root, request::handed(&wanted, (false, &[]), &command)))
 }
 
 fn changes(plan: &Plan, ctx: &Ctx) -> Result<(Vec<FileChange>, Options), Error> {

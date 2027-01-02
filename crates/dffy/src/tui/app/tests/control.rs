@@ -332,7 +332,7 @@ fn nothing_outside_the_diff_opens_while_its_files_are_read() {
 }
 
 /// A session that listens, as dffyd hands its request over.
-struct Session {
+pub(super) struct Session {
     answer: Answer,
     /// dffyd calls its request off through this.
     cancelled: Weak<AtomicBool>,
@@ -340,7 +340,7 @@ struct Session {
 
 /// The session numbered `number`, called `name`, asks, having started,
 /// edited and been prompted so many seconds ago.
-fn listens(
+pub(super) fn listens(
     app: &mut App,
     (number, name): (u64, &str),
     [started, edited, prompted]: [Option<u64>; 3],
@@ -367,10 +367,10 @@ fn listens(
     }
 }
 
-const IDLE: [Option<u64>; 3] = [None; 3];
+pub(super) const IDLE: [Option<u64>; 3] = [None; 3];
 
 /// dffyd calls `session`'s request off.
-fn call_off(app: &mut App, session: &Session) {
+pub(super) fn call_off(app: &mut App, session: &Session) {
     if let Some(flag) = session.cancelled.upgrade() {
         flag.store(true, Ordering::Relaxed);
     }
@@ -402,7 +402,7 @@ fn hands_over(app: &mut App) -> Option<String> {
                 started: Ok(format!("sent the thread to {name}{told_apart}")),
                 left: None,
                 unmarked: None,
-                reached: None,
+                reached: Err(Vec::new()),
             });
             Some(name)
         }

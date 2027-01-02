@@ -8,6 +8,9 @@
 //! dffy's to update or remove.
 
 pub(crate) mod claude;
+pub(crate) mod review;
+
+pub(crate) use review::in_review;
 
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -208,6 +211,7 @@ pub(crate) fn run(dir: Option<&Path>, action: &AgentsAction) -> Result<ExitCode,
         | AgentsAction::Remove { at, dry_run, json } => (at, *dry_run, *json),
         AgentsAction::Status { at, json } => (at, false, *json),
         AgentsAction::Claude { .. } => unreachable!("run before the config's warnings are said"),
+        AgentsAction::Review { .. } => unreachable!("run with the settings"),
     };
     let home = std::env::var_os("HOME")
         .filter(|h| !h.is_empty())

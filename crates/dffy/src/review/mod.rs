@@ -6,9 +6,10 @@
 //! from the file ([`model`]), the comments panel's list ([`listing`]), a
 //! thread or a selection as a prompt for a coding agent ([`prompt`]), a
 //! review session with a plugin ([`session`]), asking an agent about a
-//! thread ([`ask`]), the problems that reviewers find ([`finding`]) and
-//! having an agent sort a diff's changes into groups or read the whole of
-//! it ([`groups`]). Nothing here knows about the viewer.
+//! thread ([`ask`]), the problems that reviewers find ([`finding`]), whose
+//! turn each thread is ([`waiting`]) and having an agent sort a diff's changes
+//! into groups or read the whole of it ([`groups`]). Nothing here knows about
+//! the viewer.
 
 pub(crate) mod ask;
 pub(crate) mod finding;
@@ -17,6 +18,7 @@ pub(crate) mod listing;
 pub(crate) mod model;
 pub(crate) mod prompt;
 pub(crate) mod session;
+pub(crate) mod waiting;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -34,6 +36,7 @@ use dffy_core::git::{Head, Repo};
 use unicode_width::UnicodeWidthChar as _;
 
 use self::finding::Finding;
+use self::groups::decisions::Sent;
 use self::model::text::{lines, one_line};
 use crate::locked::{failed, lock, replace, sibling, try_lock};
 use crate::plugin::json::{self, Value};
@@ -163,6 +166,9 @@ pub(crate) struct Comment {
     /// On the first comment of a thread a reviewer started for a problem it
     /// found, what it says of that besides the text.
     pub finding: Option<Finding>,
+    /// On a thread's first comment: whom the user last handed it to, and
+    /// when.
+    pub sent: Option<Sent>,
     /// Fields dffy doesn't know, in file order, written back as read: on a
     /// comment from a host, the integration's own.
     pub extra: Fields,
@@ -565,6 +571,21 @@ pub(crate) fn submitted(path: &Path) -> Result<(), String> {
     update(path, |review| {
         for c in &mut review.comments {
             c.pending = false;
+        }
+        Ok(())
+    })
+}
+
+/// The threads of the file at `path` with first comments `roots` were handed
+/// to `to` just now.
+pub(crate) fn mark_sent(path: &Path, roots: &[String], to: &str) -> Result<(), String> {
+    update(path, |review| {
+        let at = timestamp(SystemTime::now());
+        for c in review.comments.iter_mut().filter(|c| roots.contains(&c.id)) {
+            c.sent = Some(Sent {
+                to: to.to_owned(),
+                at: at.clone(),
+            });
         }
         Ok(())
     })
@@ -1449,6 +1470,21 @@ impl Comment {
                         value => Some(Finding::from_value(&value)?),
                     };
                 }
+                "sent" => {
+                    c.sent = match value {
+                        Value::Null => None,
+                        value => {
+                            let text = |key| value.get(key).and_then(Value::as_str);
+                            let (to, at) = text("to").zip(text("at")).ok_or(
+                                "`sent` must be {\"to\": <name>, \"at\": <when>}, both strings",
+                            )?;
+                            Some(Sent {
+                                to: to.to_owned(),
+                                at: at.to_owned(),
+                            })
+                        }
+                    };
+                }
                 "host_resolved" => {
                     c.host_resolved = match value {
                         Value::Null => None,
@@ -1554,6 +1590,14 @@ impl Comment {
             &mut f,
             "finding",
             self.finding.as_ref().map(Finding::to_value),
+        );
+        put(
+            &mut f,
+            "sent",
+            self.sent.as_ref().map(|sent| {
+                let fields = [("to", &sent.to), ("at", &sent.at)];
+                Value::Object(fields.map(|(k, v)| (k.to_owned(), text(v))).to_vec())
+            }),
         );
         f.extend(self.extra.iter().cloned());
         f

@@ -721,7 +721,8 @@ fn comments(
     if args.action.is_some() && args.lists() {
         return Err(Error::Fatal {
             message: "--json, --markdown, --open, --resolved, --path, --branch and \
-                --all-branches are for listing, not for apply, import, prompt, rm or listen"
+                --all-branches are for listing, not for apply, import, prompt, rm, send, waiting \
+                or listen"
                 .to_owned(),
             hint: Some("rm takes --resolved, --branch and --all-branches after it".to_owned()),
         });
@@ -730,6 +731,17 @@ fn comments(
     if let Some(CommentsAction::Listen { name, key, takes }) = &args.action {
         let explains = takes.contains(&Takes::Walkthrough);
         return control::listen::listen(dir, (name, key.as_deref()), explains);
+    }
+    // Of the local review's files, one for each repository it's asked of.
+    if let Some(CommentsAction::Waiting { dirs }) = &args.action {
+        let base = base_dir(dir)?;
+        let dirs: Vec<PathBuf> = match &dirs[..] {
+            [] => vec![base],
+            dirs => dirs.iter().map(|dir| base.join(dir)).collect(),
+        };
+        let out = review::waiting::json(&dirs).map_err(Error::fatal)?;
+        io::stdout().lock().write_all(out.as_bytes())?;
+        return Ok(ExitCode::SUCCESS);
     }
     // An integration's `apply` on its own file, each batch, needs neither
     // the repository nor the branch.
@@ -842,20 +854,94 @@ fn comments(
         Some(CommentsAction::Prompt { id: Some(id), .. }) => {
             let file = review::read(&path).map_err(Error::fatal)?;
             let review = (&file, review_head.as_deref());
-            let prompt = print::thread_prompt(repo.clone(), review, &id, ctx).ok_or_else(|| {
-                Error::Fatal {
-                    message: format!("no comment has the id {id}"),
-                    hint: Some("dffy comments lists them with their ids".to_owned()),
-                }
-            })?;
+            let prompt = print::thread_prompt(repo.clone(), review, &id, ctx);
+            let prompt = prompt.ok_or_else(|| no_comment(&id))?;
             io::stdout().lock().write_all(prompt.text.as_bytes())?;
             Ok(ExitCode::SUCCESS)
         }
-        Some(CommentsAction::Listen { .. } | CommentsAction::Listening { .. }) => {
+        Some(CommentsAction::Send { id, to, fix, .. }) => {
+            let repo = repo.ok_or(git::Error::NoWorktree)?;
+            let Some(id) = id else {
+                let listed = control::send::list(&repo).map_err(Error::fatal)?;
+                io::stdout().lock().write_all(listed.as_bytes())?;
+                return Ok(ExitCode::SUCCESS);
+            };
+            let review = (&*path, review_head.as_deref());
+            send_thread(&repo, review, (&id, to.as_deref(), fix))
+        }
+        Some(
+            CommentsAction::Listen { .. }
+            | CommentsAction::Listening { .. }
+            | CommentsAction::Waiting { .. },
+        ) => {
             unreachable!("run before the comments file was looked for")
         }
         None => list_comments(&path, &args, scope(&args.branches), current.as_deref(), ctx),
     }
+}
+
+fn no_comment(id: &str) -> Error {
+    Error::Fatal {
+        message: format!("no comment has the id {id}"),
+        hint: Some("dffy comments lists them with their ids".to_owned()),
+    }
+}
+
+/// `dffy comments send`: the thread that comment `id` of the file at `path` is
+/// in, handed to the session `to`. With a review's `head`, only where that's
+/// checked out, as the agent changes what's there.
+fn send_thread(
+    repo: &git::Repo,
+    (path, head): (&Path, Option<&str>),
+    (id, to, fix): (&str, Option<&str>, bool),
+) -> Result<ExitCode, Error> {
+    use review::groups::decisions;
+    // What it reads may tell it to, and a session takes a thread as the user's.
+    if agents::in_review() {
+        return Err(Error::fatal(
+            "a review sends no threads: what's fixed is the user's to pick",
+        ));
+    }
+    let review = review::read(path).map_err(Error::fatal)?;
+    let thread = review.thread(id).ok_or_else(|| no_comment(id))?;
+    let root = &thread[0].id;
+    // An agent may run this too, and what it found isn't an order of the
+    // user's until they say so, which the hint doesn't teach it to do for them.
+    if !fix && decisions::unasked(&review, root) {
+        return Err(Error::Fatal {
+            message: "you wrote nothing in this finding's thread, so it asks for nothing".into(),
+            hint: Some("press f on it in dffy, or reply in it first".into()),
+        });
+    }
+    if let Some(head) = head {
+        let at = repo.resolve_show("HEAD").map(|(id, _)| id.to_string());
+        if at.is_ok_and(|at| at != head) {
+            return Err(Error::fatal(
+                "check out the review first: HEAD isn't its head",
+            ));
+        }
+    }
+    let file = std::path::absolute(path)?;
+    let (mut asked, mut unmarked) = (None, None);
+    let sent = control::send::send(repo, to, || {
+        asked = decisions::ask_to_fix(&file, root)?;
+        unmarked = repo.take_checkpoint().err();
+        let kept = review::prompt::Kept::of(repo, &file);
+        Ok(review::prompt::handoff(root, kept))
+    });
+    let (to, shown) = sent.map_err(|why| {
+        // Why it reached nobody is what's said.
+        asked.map(|asked| asked.take_back());
+        Error::fatal(why)
+    })?;
+    let mut note = unmarked.map_or_else(String::new, |why| {
+        format!(", but couldn't take a checkpoint: {why}")
+    });
+    if let Err(why) = review::mark_sent(&file, std::slice::from_ref(root), &to) {
+        note = format!("{note}, but couldn't note that in the comments file: {why}");
+    }
+    writeln!(io::stdout().lock(), "sent the thread to {shown}{note}")?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `dffy comments` without an action: the threads of `branches` that
@@ -1051,6 +1137,16 @@ fn run(cli: Cli, ctx: &Ctx) -> Result<ExitCode, Error> {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Ctl(args)) => control::client::ctl(dir, &args),
+        Some(Command::Agents {
+            action: AgentsAction::Review { with, list, revs },
+        }) => {
+            let at = (dir, cli.global.comments.as_deref());
+            if list {
+                agents::review::list(dir, ctx)
+            } else {
+                agents::review::start(at, with.as_deref(), &revs, ctx)
+            }
+        }
         Some(Command::Agents { action }) => agents::run(dir, &action),
         Some(Command::Rex { action }) => rex::run(action, ctx),
         Some(Command::Completions { shell }) => {

@@ -155,6 +155,61 @@ pub(crate) struct Handoff {
     pub clipboard: bool,
 }
 
+/// An agent `initialize` lists that can be started to review a change:
+/// without its tools that edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reviewer {
+    pub name: String,
+    /// What it may still do, as `runs commands without asking`.
+    pub still: Option<String>,
+    program: PathBuf,
+    /// One of them is [`PROMPT`].
+    args: Vec<String>,
+}
+
+impl Reviewer {
+    /// The one `handoff` is when `value`, its entry, says how it reviews.
+    fn decode(handoff: &Handoff, value: &Value) -> Result<Option<Self>, String> {
+        let Some(review) = value.get("review").filter(|of| **of != Value::Null) else {
+            return Ok(None);
+        };
+        let name = handoff.name.clone();
+        let args = args(review, &name)?;
+        if !args.iter().any(|a| a == PROMPT) {
+            return Err(format!(
+                "{name}'s review takes no prompt: no {PROMPT} argument"
+            ));
+        }
+        Ok(Some(Self {
+            name,
+            still: text(review, "still").filter(|still| printable(still, 60)),
+            program: handoff.program.clone(),
+            args,
+        }))
+    }
+
+    /// Its program and arguments, `prompt` in place of [`PROMPT`].
+    pub(crate) fn command(&self, prompt: &str) -> Vec<OsString> {
+        command(&self.program, &self.args, prompt)
+    }
+}
+
+/// The `args` of a handoff, or of its `review`.
+fn args(value: &Value, name: &str) -> Result<Vec<String>, String> {
+    let Some(args) = value.get("args") else {
+        return Ok(Vec::new());
+    };
+    (args.as_array())
+        .and_then(|args| args.iter().map(|a| a.as_str().map(str::to_owned)).collect())
+        .ok_or_else(|| format!("{name}'s args aren't text"))
+}
+
+/// `program` and `args`, `prompt` in place of [`PROMPT`].
+fn command(program: &Path, args: &[String], prompt: &str) -> Vec<OsString> {
+    let args = (args.iter()).map(|arg| if arg == PROMPT { prompt } else { arg }.into());
+    std::iter::once(program.into()).chain(args).collect()
+}
+
 impl Handoff {
     fn decode(value: &Value) -> Result<Self, String> {
         let name = text(value, "name").unwrap_or_default();
@@ -163,12 +218,7 @@ impl Handoff {
         if !program.is_absolute() {
             return Err(format!("{name}'s program isn't an absolute path"));
         }
-        let args = match value.get("args") {
-            None => Vec::new(),
-            Some(args) => (args.as_array())
-                .and_then(|args| args.iter().map(|a| a.as_str().map(str::to_owned)).collect())
-                .ok_or_else(|| format!("{name}'s args aren't text"))?,
-        };
+        let args = args(value, &name)?;
         let clipboard = match value.get("prompt") {
             None | Some(Value::Null) => false,
             Some(Value::String(at)) if at == "clipboard" => true,
@@ -194,13 +244,7 @@ impl Handoff {
 
     /// Its program and arguments, `prompt` in place of [`PROMPT`].
     pub(crate) fn command(&self, prompt: &str) -> Vec<OsString> {
-        std::iter::once(self.program.clone().into_os_string())
-            .chain(
-                self.args
-                    .iter()
-                    .map(|arg| OsString::from(if arg == PROMPT { prompt } else { arg.as_str() })),
-            )
-            .collect()
+        command(&self.program, &self.args, prompt)
     }
 }
 
@@ -213,6 +257,8 @@ pub(crate) struct Init {
     /// The agents a thread can be handed to, in the order the first is the
     /// default; some answer no ask.
     pub handoffs: Vec<Handoff>,
+    /// Those of them that can review a change.
+    reviewers: Vec<Reviewer>,
     /// An ask may name a directory to read beside its own, and say that
     /// what it's about may be a stranger's.
     beside: bool,
@@ -261,14 +307,14 @@ impl Init {
                 })
             })
             .collect::<Result<_, String>>()?;
-        let handoffs = match result.get("handoffs") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(listed) => (listed.as_array())
-                .ok_or("its handoffs aren't a list")?
-                .iter()
-                .map(Handoff::decode)
-                .collect::<Result<_, String>>()?,
-        };
+        let (mut handoffs, mut reviewers) = (Vec::new(), Vec::new());
+        if let Some(listed) = result.get("handoffs").filter(|of| **of != Value::Null) {
+            for value in listed.as_array().ok_or("its handoffs aren't a list")? {
+                let handoff = Handoff::decode(value)?;
+                reviewers.extend(Reviewer::decode(&handoff, value)?);
+                handoffs.push(handoff);
+            }
+        }
         let capabilities = result.get("capabilities");
         let can = |what| capabilities.and_then(|of| of.get(what)) == Some(&Value::Bool(true));
         let turns = listed
@@ -279,6 +325,7 @@ impl Init {
             turns: turns.filter_map(|agent| text(agent, "name")).collect(),
             agents,
             handoffs,
+            reviewers,
             beside: can("beside"),
             untrusted: can("untrusted"),
             said: can("said"),
@@ -320,6 +367,19 @@ impl Init {
                 )
             }
         })
+    }
+
+    /// The agents that can review a change, the one `config`, the config's
+    /// `agent`, names first when it can.
+    fn reviewers(&self, config: Option<&str>) -> Result<Vec<Reviewer>, String> {
+        if self.reviewers.is_empty() {
+            return Err(format!(
+                "{PROGRAM} lists no agent that can review a change; dffy doctor says why"
+            ));
+        }
+        let mut all = self.reviewers.clone();
+        all.sort_by_key(|of| config.map(str::trim) != Some(&of.name));
+        Ok(all)
     }
 
     /// The agent `name` names, or the default one without a name.
@@ -872,6 +932,38 @@ fn notified(_: &Shared, mut inner: Guard<'_>, method: &str, params: &Value) {
         }
         _ => {}
     }
+}
+
+/// The agents that can review a change, as [`Init::reviewers`] has them, from
+/// a process of the plugin's own, started in `root`.
+pub(crate) fn reviewers(root: &Path, config: Settings) -> Result<Vec<Reviewer>, String> {
+    let program = find().ok_or_else(missing)?;
+    let named = config.agent.clone();
+    let plugin = Plugin::start(&program, Some(root), config)
+        .map_err(|e| format!("couldn't start {PROGRAM}: {e}"))?;
+    let (tx, rx) = mpsc::channel();
+    plugin.when_ready(
+        move |init| init.reviewers(named.as_deref()),
+        move |listed| {
+            tx.send(listed).ok();
+        },
+    );
+    let listed = rx.recv();
+    plugin.close();
+    listed.unwrap_or_else(|_| Err(format!("{PROGRAM} ended before it answered")))
+}
+
+/// The one of `reviewers` that's `named`, or without a name the first.
+pub(crate) fn pick_reviewer<'a>(
+    reviewers: &'a [Reviewer],
+    named: Option<&str>,
+) -> Result<&'a Reviewer, String> {
+    let is_it = |of: &&Reviewer| named.is_none_or(|name| of.name == name);
+    reviewers.iter().find(is_it).ok_or_else(|| {
+        let able: Vec<&str> = reviewers.iter().map(|of| of.name.as_str()).collect();
+        let named = named.unwrap_or_default();
+        format!("{named} can't review a change; {}", able.join(", "))
+    })
 }
 
 /// The plugin's checks of the agents, for `dffy doctor`: a process of its

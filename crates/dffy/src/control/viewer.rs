@@ -22,6 +22,8 @@ use super::listen::BACKOFF;
 use super::{Fault, VERSION, WALKTHROUGH, answer, line, notification, number, object, text};
 use crate::encode;
 use crate::plugin::json::Value;
+use crate::render::escape;
+use crate::review::model::text::{ago, now};
 
 /// How long dffyd gets to answer the hello and the registration.
 const HANDSHAKE: Duration = Duration::from_secs(3);
@@ -109,8 +111,95 @@ impl Facts {
     }
 }
 
+/// How long a session that isn't asking still counts as listening: it asks
+/// again after each hand-over, and dffyd calls a request off the same way
+/// whether another view answered it or its session left.
+pub(crate) const GAP: Duration = Duration::from_secs(1);
+
+/// The most characters shown of a session's title: a list's rows have room
+/// for it and what the session last did.
+const TITLE: usize = 32;
+
+/// A listening session as it's named to the user: its parts are safe to draw.
+pub(crate) trait Named {
+    /// The name it gave.
+    fn client(&self) -> Option<&str>;
+    fn facts(&self) -> &Facts;
+
+    fn name(&self) -> String {
+        self.client()
+            .map_or_else(|| "a session".to_owned(), |c| escape(c.as_bytes()))
+    }
+
+    /// ` · edited 3h ago`, or prompted; `None` when it did neither.
+    fn last_did(&self) -> Option<String> {
+        let edited = self.facts().edited.map(|at| did("edited", at));
+        edited.or_else(|| self.facts().prompted.map(|at| did("prompted", at)))
+    }
+
+    fn started(&self) -> String {
+        did("started", self.facts().started)
+    }
+
+    /// ` · Fix the login`, cut to [`TITLE`].
+    fn title(&self) -> Option<String> {
+        let title = self.facts().title.as_deref()?;
+        let cut = title.chars().count() > TITLE;
+        let kept: String = title
+            .chars()
+            .take(if cut { TITLE - 1 } else { TITLE })
+            .collect();
+        let more = if cut { "…" } else { "" };
+        Some(format!(" · {}{more}", escape(kept.trim_end().as_bytes())))
+    }
+
+    /// Which session it is, after its name: its title, or without one what
+    /// it last did, where `several` listen.
+    fn told_apart(&self, several: bool) -> String {
+        self.title().unwrap_or_else(|| {
+            if several {
+                self.last_did().unwrap_or_else(|| self.started())
+            } else {
+                String::new()
+            }
+        })
+    }
+
+    /// Its row in a list: `claude · Fix the login · edited 3m ago`, or
+    /// `claude · started 2h ago · edited 3m ago` without a title.
+    fn row(&self) -> String {
+        let which = self.title().unwrap_or_else(|| self.started());
+        let last = self.last_did().unwrap_or_default();
+        format!("{}{which}{last}", self.name())
+    }
+}
+
+/// ` · edited 3h ago`.
+fn did(what: &str, at: u64) -> String {
+    let ago = ago(now().saturating_sub(at)).unwrap_or_else(|| "a while ago".to_owned());
+    format!(" · {what} {ago}")
+}
+
+/// The one of the sessions `here` that threads go to without asking which:
+/// the only one, the one `chosen`, or the only one that edited files.
+pub(crate) fn clear_target<'a, T: Named>(
+    here: &[&'a T],
+    chosen: impl Fn(&T) -> bool,
+) -> Option<&'a T> {
+    let mut edited = here.iter().filter(|of| of.facts().edited.is_some());
+    let chosen = here.iter().find(|of| chosen(of));
+    match (here, chosen, (edited.next(), edited.next())) {
+        ([one], ..) | (_, Some(one), _) | (_, _, (Some(one), None)) => Some(one),
+        _ => None,
+    }
+}
+
 impl Listens {
-    fn parse(request: &Value, params: Option<&Value>, client: Option<&str>) -> Result<Self, Fault> {
+    pub(super) fn parse(
+        request: &Value,
+        params: Option<&Value>,
+        client: Option<&str>,
+    ) -> Result<Self, Fault> {
         let request = request.as_usize().map(|id| id as u64);
         Ok(Self {
             request: request.ok_or_else(|| Fault::invalid("the id must be a number"))?,

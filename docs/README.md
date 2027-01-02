@@ -4,6 +4,7 @@
 - [usage.md](usage.md): What to compare, and every flag and subcommand.
 - [json.md](json.md): The `--json` output and its schema, for scripts and agents.
 - [agents.md](agents.md): Teach coding agents to use dffy and answer your review threads.
+- [rex.md](rex.md): The Review block in the Rex terminal: your agents and the threads that wait for you, and how to write your own.
 - [mcp.md](mcp.md): `dffy mcp`, the Model Context Protocol server for coding agents.
 - [control.md](control.md): Drive a running viewer with `dffy ctl` and the control API.
 - [viewer.md](viewer.md): The full-screen viewer: layout, panels, search, copying and comments.

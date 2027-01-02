@@ -214,6 +214,136 @@ fn a_check_handed_over_is_of_the_diff_shown() {
     assert_eq!(files("since", "--since-checkpoint=1"), [false, true]);
 }
 
+/// The test plugin as `dffy-agent`, whose agent `stub` reviews and whose
+/// other one, `typist`, can't.
+struct Agents(tempfile::TempDir);
+
+impl Agents {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let agents = Self(tempfile::tempdir().expect("tempdir"));
+        let bin = agents.0.path();
+        for (name, script) in [
+            (
+                "dffy-agent",
+                include_str!("fixtures/stubs/review-plugin.sh"),
+            ),
+            ("stub", include_str!("fixtures/stubs/reviewer.sh")),
+        ] {
+            let path = bin.join(name);
+            std::fs::write(&path, script).expect("write");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_dffy"), bin.join("dffy")).expect("link");
+        let handoffs = format!(
+            r#"{{"name":"typist","program":"{0}","args":["{{prompt}}"]}},{{"name":"stub","program":"{0}","args":["{{prompt}}"],"review":{{"args":["{{prompt}}","--read"],"still":"runs commands"}}}}"#,
+            bin.join("stub").display()
+        );
+        let answer = format!(
+            r#"{{"jsonrpc":"2.0","id":@ID@,"result":{{"protocol":1,"agents":[],"handoffs":[{handoffs}]}}}}"#
+        );
+        std::fs::write(bin.join("initialize.out"), answer + "\n").expect("write");
+        std::fs::write(bin.join("found"), TWICE).expect("write");
+        agents
+    }
+
+    /// `dffy agents review` with `args` in `dir`.
+    fn review(&self, dir: &Path, args: &[&str]) -> Output {
+        let path = format!("{}:{}", self.0.path().display(), common::TOOLS);
+        common::dffy()
+            .current_dir(dir)
+            .args(["agents", "review"])
+            .args(args)
+            .env("PATH", path)
+            .env("STUB", self.0.path())
+            .env("XDG_CONFIG_HOME", dir.join(".git/none"))
+            .stdin(Stdio::null())
+            .output()
+            .expect("dffy runs")
+    }
+
+    fn args(&self) -> String {
+        std::fs::read_to_string(self.0.path().join("args")).unwrap_or_default()
+    }
+}
+
+/// `dffy agents review` becomes the agent, at the top of the working tree,
+/// marked as a reviewer, without its tools that edit: its findings of the
+/// change named are in `dffy findings`, and what it checked is kept.
+#[test]
+fn an_agent_started_to_review_gives_its_findings() {
+    let dir = shop();
+    let d = dir.path();
+    let agents = Agents::new();
+    std::fs::create_dir(d.join("bank")).expect("mkdir");
+    let out = agents.review(&d.join("bank"), &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "warning: stub runs commands\n"
+    );
+    let top = d.canonicalize().expect("canonical");
+    let args = agents.args();
+    assert!(
+        args.ends_with(&format!("\n--read\nreviewer=1\n{}\n", top.display())),
+        "{args}"
+    );
+    let line = args.lines().next().unwrap_or_default();
+    assert!(
+        line.starts_with("Review the change dffy shows for what's wrong, unsafe, ")
+            && line
+                .ends_with(" on stdin: dffy findings apply --checked everything --as <your name>"),
+        "{line}"
+    );
+    assert_eq!(said(d, &["findings", "--json"], ""), format!("[{TWICE}]\n"));
+    let kept = std::fs::read_to_string(d.join(".git/dffy/checked.json")).expect("reads");
+    assert!(
+        kept.contains(r#""what":"everything""#) && kept.contains(r#""agent":"stub""#),
+        "{kept}"
+    );
+
+    git(d, &["commit", "-qam", "refund"]);
+    let out = agents.review(d, &["--with", "stub", "HEAD~1.."]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        agents
+            .args()
+            .contains(" --as <your name> 'HEAD~1..'\n--read\n"),
+        "{}",
+        agents.args()
+    );
+}
+
+/// Who can review is listed, with what each may still do. An agent that
+/// can't, or nothing to review, starts none.
+#[test]
+fn a_review_that_cant_be_starts_no_agent() {
+    let dir = shop();
+    let d = dir.path();
+    let agents = Agents::new();
+    let listed = agents.review(d, &["--list"]);
+    assert_eq!(
+        String::from_utf8_lossy(&listed.stdout),
+        "stub  runs commands\n"
+    );
+    let refused = |args: &[&str]| {
+        let out = agents.review(d, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8(out.stderr).expect("utf-8")
+    };
+    let typist = refused(&["--with", "typist"]);
+    assert!(
+        typist.contains("typist can't review a change; stub"),
+        "{typist}"
+    );
+    let unknown = refused(&["no-such-branch.."]);
+    assert!(unknown.contains("no-such-branch"), "{unknown}");
+    git(d, &["commit", "-qam", "refund"]);
+    let nothing = refused(&[]);
+    assert!(nothing.contains("there's nothing to review"), "{nothing}");
+    assert_eq!(agents.args(), "");
+}
+
 /// With anything wrong, in what's given or with where it is, all of that is
 /// said by number and nothing is written.
 #[test]

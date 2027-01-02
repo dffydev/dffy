@@ -302,14 +302,16 @@ fn asked_add_never_fails_a_prompt() {
 fn asked_keeps_nothing_when_it_is_off_or_dffy_does_the_asking() {
     let f = Fixture::new();
     let input = hook_input(&f.path("repo"), "fix it");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_dffy"));
-    command
-        .args(["asked", "add", "--as", "claude"])
-        .env_clear()
-        .env("HOME", f.path("home"))
-        .env("DFFY_ASK", "1");
-    assert_silent(&give(command, &input));
-    assert!(!f.file().exists());
+    for dffys in ["DFFY_ASK", "DFFY_REVIEWER"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dffy"));
+        command
+            .args(["asked", "add", "--as", "claude"])
+            .env_clear()
+            .env("HOME", f.path("home"))
+            .env(dffys, "1");
+        assert_silent(&give(command, &input));
+        assert!(!f.file().exists(), "{dffys}");
+    }
 
     f.add("repo", &input);
     let config = f.path("home/.config/dffy/config");

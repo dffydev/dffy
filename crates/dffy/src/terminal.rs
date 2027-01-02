@@ -1,6 +1,7 @@
 //! Which terminal dffy runs in, and the program that opens a new tab in it
 //! at a directory, for the viewer's `open_terminal`, or one running a
-//! program, for `fix_with_agent`'s coding agent or a commit. Read from the
+//! program, for a commit or `fix_with_agent`'s coding agent, which [`beside`]
+//! puts in a split where it can. Read from the
 //! environment alone, with nothing run to ask: the innermost terminal is
 //! the one whose tab opens, as a multiplexer's variables sit beside those
 //! of the terminal it runs in, which leak through.
@@ -215,6 +216,45 @@ pub(crate) fn opener(
             "an Alacritty window",
         ),
     })
+}
+
+/// The fewest columns that two panes side by side are both wide enough in.
+const SIDE_BY_SIDE: usize = 160;
+
+/// The opener for an agent's `command`, where the user sees it work beside
+/// dffy, which is `columns` wide: in Rex, a split of dffy's own pane, which
+/// keeps the keys. Any other terminal opens what [`opener`] does.
+pub(crate) fn beside(
+    env: impl Fn(&str) -> Option<OsString>,
+    macos: bool,
+    dir: &Path,
+    (command, columns): (&[OsString], usize),
+) -> Result<Opener, String> {
+    let pane = env("REX_BLOCK").filter(|of| !of.is_empty());
+    let Some(pane) = pane.filter(|_| detect(&env) == Some(Program::Rex)) else {
+        return opener(env, macos, dir, command);
+    };
+    let side = if columns < SIDE_BY_SIDE {
+        "--split=below"
+    } else {
+        "--split=right"
+    };
+    let s = OsStr::new;
+    let args = ["--autostart=false", "split", "-b"].map(s);
+    let at = [
+        &*pane,
+        s(side),
+        s("--focus=false"),
+        s("-c"),
+        dir.as_os_str(),
+        s("--"),
+    ];
+    let command: Vec<&OsStr> = command.iter().map(OsString::as_os_str).collect();
+    Ok(run(
+        rex(&env),
+        &[&args[..], &at, &command].concat(),
+        "a Rex pane",
+    ))
 }
 
 /// What a tab runs to commit what's staged: git, in the user's editor with
@@ -508,6 +548,37 @@ mod tests {
             let why = run(vars, false).expect_err("no command there");
             assert!(why.contains("can't start a program"), "{vars:?}: {why}");
         }
+    }
+
+    /// An agent opens beside dffy's pane in Rex, or below it where both would
+    /// be too narrow, and the keys stay with dffy. Elsewhere, and in a Rex
+    /// that doesn't say which pane is dffy's, it's in a tab.
+    #[test]
+    fn an_agent_opens_beside_dffy_in_rex() {
+        let beside = |vars: &[(&str, &str)], columns: usize| {
+            let env = |name: &str| {
+                let found = vars.iter().find(|(of, _)| *of == name);
+                found.map(|(_, value)| OsString::from(value))
+            };
+            let command = ["/bin/claude", "Address it"].map(OsString::from);
+            let opened = beside(env, true, Path::new(DIR), (&command, columns)).expect("opens");
+            let args = opened.args.iter().map(|arg| arg.to_string_lossy());
+            (args.collect::<Vec<_>>().join("|"), opened.opens)
+        };
+        let split = |side: &str| {
+            format!(
+                "--autostart=false|split|-b|block:b1|--split={side}|--focus=false|-c|/src/my repo|--|/bin/claude|Address it"
+            )
+        };
+        let pane = "a Rex pane".to_owned();
+        let rex = [("REX_BLOCK", "block:b1"), ("REX_SESSION", "s1")];
+        assert_eq!(beside(&rex, 160), (split("right"), pane.clone()));
+        assert_eq!(beside(&rex, 159), (split("below"), pane));
+        let (_, opens) = beside(&[("REX_SESSION", "s1")], 200);
+        assert_eq!(opens, "a Rex window");
+        let tmux_in_rex = [("TERM_PROGRAM", "tmux"), ("REX_BLOCK", "block:b1")];
+        let (_, opens) = beside(&tmux_in_rex, 200);
+        assert_eq!(opens, "a tmux window");
     }
 
     /// The tab that commits stays once git exits, so what a hook that failed

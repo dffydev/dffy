@@ -535,14 +535,82 @@ impl Deciding {
     }
 }
 
-/// Adds `reply` to the thread with first comment `root`, if there's one.
-fn reply_in(review: &mut Review, root: &str, reply: Option<Comment>) -> Result<(), String> {
+/// Whether the thread of `review` with first comment `root` is a finding's
+/// that the user wrote nothing in. An agent it's handed to takes only what's
+/// under the user's name as what to do, so there it has nothing to go by.
+pub(crate) fn unasked(review: &Review, root: &str) -> bool {
+    let thread = review.thread(root).unwrap_or_default();
+    let found = thread.first().is_some_and(|first| first.finding.is_some());
+    found && thread.iter().all(|of| !of.author.is_empty())
+}
+
+/// That a thread asks for its fix in words the user didn't type, which goes
+/// again when the thread reaches no agent.
+#[derive(Debug)]
+pub(crate) struct Asked {
+    pub root: String,
+    file: PathBuf,
+    reply: String,
+    /// What its first comment had before.
+    was: (Option<Purpose>, bool),
+}
+
+/// Makes the thread in `file` with first comment `root` ask for its fix, when
+/// it's [`unasked`]. `None` when it isn't.
+pub(crate) fn ask_to_fix(file: &Path, root: &str) -> Result<Option<Asked>, String> {
+    if !unasked(&review::read(file)?, root) {
+        return Ok(None);
+    }
+    review::update(file, |review| {
+        // Another may have asked before the file was this one's to write.
+        if !unasked(review, root) {
+            return Ok(None);
+        }
+        let first = review.comments.iter().find(|of| of.id == root);
+        let was = first.map_or((None, false), |first| (first.purpose, first.local_only));
+        review.make_fix(root)?;
+        let reply = reply_in(review, root, fixes(FIX_THIS))?;
+        Ok(reply.map(|reply| Asked {
+            root: root.to_owned(),
+            file: file.to_owned(),
+            reply,
+            was,
+        }))
+    })
+}
+
+impl Asked {
+    /// Leaves the thread as it was before, unless somebody wrote in it since.
+    pub(crate) fn take_back(&self) -> Result<(), String> {
+        review::update(&self.file, |review| {
+            let thread = review.thread(&self.root).unwrap_or_default();
+            let last = thread.last();
+            if last.is_none_or(|last| last.id != self.reply || last.text != FIX_THIS) {
+                return Ok(());
+            }
+            review.comments.retain(|of| of.id != self.reply);
+            let first = review.comments.iter_mut().find(|of| of.id == self.root);
+            if let Some(first) = first {
+                (first.purpose, first.local_only) = self.was;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Adds `reply` to the thread with first comment `root`, if there's one, and
+/// gives its id.
+fn reply_in(
+    review: &mut Review,
+    root: &str,
+    reply: Option<Comment>,
+) -> Result<Option<String>, String> {
     let reply = reply.map(|reply| Op::Add {
         comment: Box::new(reply),
         reply_to: Some(Target::Id(root.to_owned())),
     });
-    let ops = reply.into_iter().collect();
-    review.apply(ops, SystemTime::now()).map(drop)
+    let ids = review.apply(reply.into_iter().collect(), SystemTime::now())?;
+    Ok(ids.into_iter().next().flatten())
 }
 
 impl Raising {

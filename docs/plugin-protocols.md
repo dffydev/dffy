@@ -435,7 +435,7 @@ In the result:
 
 The protocol is experimental, and changes in place as the review protocol does. The program is `dffy-agent`, found as [plugins.md](plugins.md#where-dffy-finds-plugins) says. Framing is the [review protocol's](#the-review-protocol-version-1): JSON-RPC 2.0, one message per line.
 
-- dffy starts the plugin only on the first ask, on Fix with agent, or for `dffy doctor`, and it then runs for as long as dffy does.
+- dffy starts the plugin only on the first ask, on Fix with agent, or for `dffy doctor` or `dffy agents review`, and it then runs for as long as dffy does.
 - Requests run side by side. Each agent runs in a process group of its own, which a cancel kills.
 - `shutdown`, `exit` and the end of stdin kill every running ask.
 - If the plugin crashes, dffy starts it again and its asks end as failed.
@@ -469,7 +469,7 @@ In an `untrusted` ask, the agent runs without the parts of your own setup that r
 `initialize` answers the agents an ask can go to, and the [handoffs](#handoffs):
 
 ```json
-{"protocol":1,"version":"0.7.0","agents":[{"name":"claude","default":true,"mark":null,"still":"runs your own hooks","turns":true},{"name":"codex","default":false,"mark":"read-only sandbox","still":"can read your other files"}],"handoffs":[{"name":"claude","program":"/usr/local/bin/claude","args":["{prompt}"]},{"name":"amp","program":"/usr/local/bin/amp","args":[],"prompt":"clipboard"}],"capabilities":{"beside":true,"untrusted":true,"said":true}}
+{"protocol":1,"version":"0.7.0","agents":[{"name":"claude","default":true,"mark":null,"still":"runs your own hooks","turns":true},{"name":"codex","default":false,"mark":"read-only sandbox","still":"can read your other files"}],"handoffs":[{"name":"claude","program":"/usr/local/bin/claude","args":["{prompt}"],"review":{"args":["{prompt}","--disallowedTools","Edit,Write,NotebookEdit"]}},{"name":"amp","program":"/usr/local/bin/amp","args":[],"prompt":"clipboard"}],"capabilities":{"beside":true,"untrusted":true,"said":true}}
 ```
 
 | Field | Meaning |
@@ -540,7 +540,7 @@ Error messages are for the user. `crates/dffy/tests/fixtures/agent-protocol/mess
 
 ### Handoffs
 
-A handoff, an entry of `initialize`'s `handoffs`, says how to start an agent on a thread for Fix with agent: as you'd start it yourself, interactive, with none of a recipe's flags, in a terminal tab at the working tree or in dffy's own terminal.
+A handoff, an entry of `initialize`'s `handoffs`, says how to start an agent on a thread for Fix with agent: as you'd start it yourself, interactive, with none of a recipe's flags, in a terminal tab or split at the working tree or in dffy's own terminal.
 
 | Field | Meaning |
 |---|---|
@@ -548,8 +548,9 @@ A handoff, an entry of `initialize`'s `handoffs`, says how to start an agent on 
 | `program` | Its program, by an absolute path. |
 | `args` | Its arguments. One that's exactly `{prompt}` is replaced by the thread's prompt, one line pointing at the thread. |
 | `prompt` | Optional. `clipboard` for an agent that takes its first message only from you: dffy puts the prompt on the clipboard, and `args` has no `{prompt}`. Without it, `args` must have one. |
+| `review` | Optional. How `dffy agents review` starts it: `args` in place of the ones above, with `{prompt}` one of them, that leave out its tools that edit. `still`, optional, is what it can still do without asking, at most 60 printable characters, such as `runs commands without asking`. An agent without it can't be started to review. |
 
-The plugin lists the agents found on `PATH`, in its order of preference. dffy runs the one `agent` names, else the first, and refuses a name that isn't listed. A command of yours in `agent` takes no thread, so dffy runs the first then. dffy refuses an `initialize` whose handoffs break these rules.
+The plugin lists the agents found on `PATH`, in its order of preference. dffy runs the one `agent` names, else the first, and refuses a name that isn't listed. A command of yours in `agent` takes no thread, so dffy runs the first then. `dffy agents review` runs the one `--with` names, else the one `agent` names when it can review, else the first that can. dffy refuses an `initialize` whose handoffs break these rules.
 
 ### How dffy-agent reads each agent
 

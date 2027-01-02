@@ -7,7 +7,7 @@ export const groups: { title: string; glyph: string; docs: string[] }[] = [
   { title: 'The viewer', glyph: '▌▐', docs: ['viewer', 'keys', 'config', 'themes'] },
   { title: 'Git', glyph: '±', docs: ['git', 'watch'] },
   { title: 'Reviewing', glyph: '¶', docs: ['walkthrough', 'findings', 'comments', 'review-github', 'asked', 'plugins', 'plugin-protocols'] },
-  { title: 'Agents and scripts', glyph: '{}', docs: ['agents', 'mcp', 'json', 'control', 'navigate'] },
+  { title: 'Agents and scripts', glyph: '{}', docs: ['agents', 'rex', 'mcp', 'json', 'control', 'navigate'] },
   { title: 'Project', glyph: 'ms', docs: ['benchmarks'] },
   { title: 'Contributing', glyph: '◇→', docs: ['architecture', 'design'] },
 ];
@@ -32,6 +32,7 @@ export const blurbs: Record<string, string> = {
   plugins: 'Renderers, review and agent plugins, and picking the ones dffy uses.',
   'plugin-protocols': 'The protocols, for writing a plugin of your own.',
   agents: 'The skill, the Claude Code plugin, and what an agent may do.',
+  rex: 'The Review block in the Rex terminal, and writing one of your own.',
   mcp: 'dffy mcp: the tools an agent reads changes and threads with.',
   json: '--json: the diff as versioned JSON Lines.',
   control: 'dffy ctl: drive a running viewer from a script.',
@@ -42,7 +43,7 @@ export const blurbs: Record<string, string> = {
 };
 
 // Docs of features that their page or the changelog calls experimental.
-export const experimental = new Set(['walkthrough', 'findings', 'comments', 'review-github', 'plugins', 'plugin-protocols']);
+export const experimental = new Set(['walkthrough', 'findings', 'comments', 'review-github', 'plugins', 'plugin-protocols', 'rex']);
 
 // What each doc covers, from docs/README.md's list, for the docs index and
 // the pages' descriptions.

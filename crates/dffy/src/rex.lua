@@ -131,13 +131,16 @@ end
 
 -- Opens dffy in a split beside the focused pane. What's in `how` changes
 -- that: `below` it, without taking the focus with `behind`, and with the pane
--- called `label` rather than by what runs in it. Returns the new pane.
+-- called `label` rather than by what runs in it. With `before`, it's left of
+-- or above the pane or split of that id, and takes `ratio` of the space.
+-- Returns the new pane.
 local function beside(ctx, dir, args, how)
   how = how or {}
   local made, err = rex.session.new_split{
-    anchor_id = ctx.block_id,
+    anchor_id = how.before or ctx.block_id,
     direction = how.below and "vertical" or "horizontal",
-    side = "after",
+    side = how.before and "before" or "after",
+    ratio = how.ratio,
     focus = not how.behind,
     layout = {
       block = {
@@ -312,9 +315,10 @@ local function changed(root, args)
 end
 
 -- Shows the thread `id`, on the file `path`, in a viewer running in the
--- repository that can, or in a new one in a split. Gives the viewer's pane,
--- or nil for one that runs outside of the session.
-local function show_thread(ctx, root, id, path)
+-- repository that can, or in a new one in a split, which goes where `how`
+-- says. Gives the viewer's pane, or nil for one that runs outside of the
+-- session.
+local function show_thread(ctx, root, id, path, how)
   local shown, block_id = drive(ctx, root, { "focus", id })
   if shown then return block_id end
   -- The viewer finds only threads on the diff's files. The branch's diff has
@@ -333,7 +337,26 @@ local function show_thread(ctx, root, id, path)
   else
     error("dffy: " .. path .. " isn't in the change any more, so there are no lines to show", 0)
   end
-  return beside(ctx, root, args, { below = narrow(ctx.block_id) })
+  return beside(ctx, root, args, how or { below = narrow(ctx.block_id) })
+end
+
+-- Goes to the session's viewer in the repository at `root`, or to a new one on
+-- its uncommitted changes, which goes where `how` says. Gives its pane.
+local function show_changes(ctx, root, how)
+  local _, block_id = drive(ctx, root, { "state" })
+  return block_id or beside(ctx, root, { "--watch" }, how)
+end
+
+-- What the program in a terminal reports of its state, or nil.
+local function reported(block_id)
+  local status = rex.block.call(TERMINAL, "program_status", { block_id = block_id })
+  return status and status.records and status.records[1]
+end
+
+-- Whether dffy's viewer runs in a pane.
+local function is_viewer(block)
+  local record = block.creator_name == TERMINAL and reported(block.block_id)
+  return record and record.effective_app == "dffy"
 end
 
 -- The session's agents, which are the programs that report their state to
@@ -345,8 +368,7 @@ local function agents()
   local found = {}
   for _, block in ipairs(all.blocks or {}) do
     if block.creator_name == TERMINAL then
-      local status = rex.block.call(TERMINAL, "program_status", { block_id = block.block_id })
-      local record = status and status.records and status.records[1]
+      local record = reported(block.block_id)
       local reviewer = (block.label or ""):match("^" .. REVIEW_BY .. "(.+)$")
       -- The viewer reports its state too.
       if record and record.effective_app == "dffy" then record = nil end
@@ -432,7 +454,8 @@ end
 
 -- What the Review block does as the actions do.
 M.agents, M.writer, M.reviewers, M.review = agents, writer, reviewers, review
-M.show_thread, M.windows = show_thread, windows
+M.show_thread, M.show_changes, M.windows = show_thread, show_changes, windows
+M.is_viewer, M.narrow = is_viewer, narrow
 
 -- The threads `ids` of the working tree at `root`, as items to pick, and the
 -- file each is on.

@@ -17,9 +17,8 @@ local bad = style{ fg = "red" }
 local good = style{ fg = "green" }
 local warm = style{ fg = "yellow" }
 local cool = style{ fg = "cyan" }
--- With a color of its own, as reversed the row's colored words would be
--- patches of color.
-local picked = style{ reverse = true, fg = { light = "black", dark = "white" } }
+-- Left of the row selected, whose own colors stay as they are.
+local bar = style{ fg = "blue" }("▌")
 
 -- How its reviewer knows of a finding, as the viewer says it.
 local KNOWN = { ran = " ran it", traced = " traced it", suspects = " suspects it" }
@@ -38,9 +37,13 @@ local OUTCOMES = {
   { "Fixed, with a test", good }, { "Fixed", good }, { "Not so", warm }, { "Couldn't tell", warm },
 }
 
+-- What fits of some words in `width`.
+local function fit(words, width)
+  return rex.text.truncate(words, math.max(1, width), "…")
+end
+
 -- An answer's first line, its outcome in a color of its own.
 local function answer(words)
-  words = clean(words)
   for _, outcome in ipairs(OUTCOMES) do
     local starts = outcome[1]
     if words:sub(1, #starts) == starts then
@@ -50,43 +53,48 @@ local function answer(words)
   return dim(words)
 end
 
-local function agent_row(of)
-  local doing, state = clean(of.says), dim("  " .. clean(of.state))
-  if of.reviewer then doing = "review" end
-  if not of.state then
-    state = nil
-  elseif of.state == "blocked" then
-    state = warm("  needs you" .. (of.waits_for and ": " .. clean(of.waits_for) or ""))
-  elseif of.state == "working" then
-    state = cool("  working")
-  elseif of.state == "error" then
-    state = bad("  failed")
-  elseif of.state == "done" then
-    state = good("  done")
+-- How an agent's state looks: its mark, its color and the word for it.
+local STATES = {
+  blocked = { "●", warm, "needs you" }, working = { "◐", cool, "working" },
+  error = { "●", bad, "failed" }, done = { "●", good, "done" },
+}
+
+local function agent_row(of, width)
+  local state = STATES[of.state] or { "○", dim, clean(of.state) }
+  local mark, color, word = unpack(state)
+  local says, look = of.says, dim
+  if of.state == "blocked" and of.waits_for then
+    says, look = of.waits_for, warm
+  elseif of.reviewer then
+    says = nil
   end
+  says = clean(says)
   return {
-    key = "agent:" .. of.block_id, agent = of,
-    { bold(clean(of.name)), "  ", dim(doing) }, state and { state },
+    key = "agent:" .. of.block_id, agent = of, edge = word ~= "" and color(word) or nil,
+    { color(mark), " ", bold(clean(of.name)), dim(of.reviewer and " · reviewer" or "") },
+    says ~= "" and { "  ", look(fit(says, width - 2)) } or nil,
   }
 end
 
-local function thread_row(tree, of)
+local function thread_row(tree, of, width)
   local check = of.finding and of.finding.check
   local color = (check == "wrong" or check == "unsafe") and warm or cool
+  check = check and clean(check) .. "  " or ""
   local place = clean(base(of.path)) .. (of.line and string.format(":%d", of.line) or "")
-  local about = "  " .. place .. " · "
+  local about = place .. " · "
   local second
   if of.turn == "sent" then
-    second = { dim(about .. "with " .. clean(of.sent.to)) }
+    second = { dim(fit(about .. "with " .. clean(of.sent.to), width)) }
   elseif of.turn == "answered" then
-    second = { dim(about .. clean(of.last.author) .. ": "), answer(of.last.says) }
+    about = about .. clean(of.last.author) .. ": "
+    second = { dim(about), answer(fit(clean(of.last.says), width - rex.text.width(about))) }
   else
     local known = of.finding and KNOWN[of.finding.known] or ""
-    second = { dim(about .. clean(of.author) .. known) }
+    second = { dim(fit(about .. clean(of.author) .. known, width)) }
   end
   return {
     key = "thread:" .. of.id, thread = of, tree = tree,
-    { check and color(clean(check) .. "  ") or "", clean(of.says) }, second,
+    { color(check), fit(clean(of.says), width - rex.text.width(check)) }, second,
   }
 end
 
@@ -112,10 +120,13 @@ local function whole(of, width)
 end
 
 -- What the block shows, from the top: rows of one or two lines, of which
--- those with a `key` can be selected. The key stays a row's own as others
--- come and go above it.
+-- those with a `key` can be selected, and have room for the bar on their left.
+-- The key stays a row's own as others come and go above it. What's in `edge`
+-- is at the right end of the first line.
 local function list(cache)
   local out = {}
+  -- A draw that finds another width lists again.
+  local width = (cache.width or 80) - 2
   local function add(row) out[#out + 1] = row end
   local function title(words, count)
     if #out > 0 then add{ {} } end
@@ -127,7 +138,8 @@ local function list(cache)
     for _, item in ipairs(cache.choice.items) do
       add{
         key = "choice:" .. item.id, item = item,
-        { clean(item.title) }, item.subtitle and { dim("  " .. clean(item.subtitle)) },
+        { fit(clean(item.title), width) },
+        item.subtitle and { dim(fit(clean(item.subtitle), width)) },
       }
     end
     return out
@@ -138,10 +150,12 @@ local function list(cache)
     local waits = tree and cache.pending[tree.root]
     local here = {}
     for _, of in ipairs(cache.agents) do
-      if cache.tree_of[of.dir or ""] == tree then here[#here + 1] = agent_row(of) end
+      if cache.tree_of[of.dir or ""] == tree then here[#here + 1] = agent_row(of, width) end
     end
     if waits then
-      here[#here + 1] = { { bold(clean(waits)), "  ", dim("reviews when the others stop") } }
+      here[#here + 1] = {
+        { dim("  ○ "), bold(clean(waits)), "  ", dim("reviews when the others stop") },
+      }
     end
     if #here > 0 then title(tree and "AGENTS" or "AGENTS ELSEWHERE") end
     for _, row in ipairs(here) do add(row) end
@@ -155,7 +169,7 @@ local function list(cache)
     local by_turn = { answered = {}, new = {}, sent = {} }
     for _, of in ipairs(tree.threads) do
       local rows = by_turn[of.turn]
-      rows[#rows + 1] = thread_row(tree, of)
+      rows[#rows + 1] = thread_row(tree, of, width)
     end
     local function threads(words, rows)
       if #rows > 0 then title(words, #rows) end
@@ -165,7 +179,14 @@ local function list(cache)
     threads("NEW", by_turn.new)
     if tree.error or #by_turn.answered + #by_turn.new == 0 then
       title("THREADS")
-      add{ { tree.error and bad(clean(tree.error)) or dim("nothing waits for you") } }
+      local reviewing = {}
+      for _, of in ipairs(cache.agents) do
+        if of.reviewer and of.state == "working" and cache.tree_of[of.dir or ""] == tree then
+          reviewing[#reviewing + 1] = clean(of.name) .. " is reviewing"
+        end
+      end
+      local none = #reviewing > 0 and table.concat(reviewing, ", ") or "nothing waits for you"
+      add{ { tree.error and bad(clean(tree.error)) or dim(none) } }
     end
     threads("WITH AN AGENT", by_turn.sent)
     local others = #tree.others
@@ -260,9 +281,30 @@ local function unchoose(self)
   return choice
 end
 
--- Where dffy and the agents it starts open: beside an agent in `tree` that's
--- in the block's own tab, else beside any terminal there, and with neither
--- beside the block.
+-- Where the viewer opens, so that the agents keep their panes: below or beside
+-- one that's in the block's tab, else between the block and all that's right
+-- of it, at the full height. Nil where the user moved the block elsewhere.
+local function for_viewer(self)
+  local _, layer = actions.windows({ block_id = self.id })
+  for _, block in ipairs(layer.blocks or {}) do
+    if actions.is_viewer(block) then
+      return { block_id = block.block_id }, { below = actions.narrow(block.block_id) }
+    end
+  end
+  local split = layer.kind == "tiled" and layer.layout and layer.layout.split
+  if not split or split.direction ~= "horizontal" or split.before.block_id ~= self.id then return end
+  local rest = split.after
+  local columns = (self.cache.width or 0) * rest.rect[3] / split.before.rect[3]
+  return { block_id = self.id }, {
+    before = rest.block_id or rest.split.split_id, ratio = 0.6,
+    -- Side by side, an agent would have under 40 columns.
+    below = columns < 100,
+  }
+end
+
+-- Where the agents dffy starts open: beside an agent in `tree` that's in the
+-- block's own tab, else beside any terminal there, and with neither beside
+-- the block.
 local function beside(self, tree)
   local terminal
   local in_tab = {}
@@ -381,7 +423,7 @@ local function start(self)
   local cache = self.cache
   if cache.timer then return end
   cache.agents, cache.trees, cache.tree_of, cache.pending = {}, {}, {}, {}
-  cache.rows = {}
+  cache.rows, cache.viewers = {}, {}
   cache.timer = self:every(1, look)
   self:after(0, read_agents)
 end
@@ -401,6 +443,21 @@ local function send(self, row, to, kept)
   choose(self, "SEND TO", sessions, function(key) send(self, row, key, kept) end)
 end
 
+-- Has `fn` show something of `tree` in the viewer, given where one opens, and
+-- keeps its pane, to come back from when the user quits it.
+local function view(self, tree, fn)
+  local at, how = for_viewer(self)
+  local pane = fn(at or beside(self, tree), how)
+  if pane then self.cache.viewers[pane] = true end
+end
+
+local function diff(self)
+  local tree = selected_tree(self)
+  if self.cache.choice then return end
+  if not tree then return say(self, "no working tree to show here", true) end
+  view(self, tree, function(at, how) return actions.show_changes(at, tree.root, how) end)
+end
+
 local function open(self)
   local row = selected(self)
   if row.item then
@@ -410,7 +467,9 @@ local function open(self)
     if err ~= nil then error(err, 0) end
   elseif row.tree then
     local function show(id, path)
-      self.cache.viewer = actions.show_thread(beside(self, row.tree), row.tree.root, id, path)
+      view(self, row.tree, function(at, how)
+        return actions.show_thread(at, row.tree.root, id, path, how)
+      end)
     end
     if row.thread then return show(row.thread.id, row.thread.path) end
     local items, paths = actions.items(row.tree.root, row.others)
@@ -481,7 +540,10 @@ local function hints(self)
   end
   local out = {}
   local function add(key, label) out[#out + 1] = { key = key, label = label } end
-  if row.agent then add("enter", "go to " .. clean(row.agent.name)) end
+  if row.agent then
+    add("enter", "go to " .. clean(row.agent.name))
+    if self.cache.tree_of[row.agent.dir or ""] then add("d", "diff") end
+  end
   if row.tree then add("enter", "open") end
   if row.thread then
     if row.thread.turn == "new" then add("f", "fix") end
@@ -517,6 +579,10 @@ local function draw(self, frame)
     self:after(0, start)
     return
   end
+  if cache.width ~= frame.width then
+    cache.width = frame.width
+    cache.rows = list(cache)
+  end
   local function height(from, to)
     local sum = 0
     for i = from, to do sum = sum + (cache.rows[i][2] and 2 or 1) end
@@ -536,10 +602,12 @@ local function draw(self, frame)
   foot:hints(hints(self))
 
   -- From the row at the top last time, moved only as far as it takes for the
-  -- one selected to be whole. Before the first that can be there are titles.
+  -- one selected to be whole, and to leave no room under the last that the
+  -- rows above could fill. Before the first that can be there are titles.
   local top = math.max(1, math.min(cache.top or 1, #cache.rows))
   local at = cache.at or 1
   if at < top then top = at end
+  while top > 1 and height(top - 1, #cache.rows) <= body.height do top = top - 1 end
   while top > 1 and not cache.rows[top - 1].key do top = top - 1 end
   while top < at and height(top, at) > body.height do top = top + 1 end
   cache.top = top
@@ -547,11 +615,13 @@ local function draw(self, frame)
   cache.hits = {}
   local y = 1
   for i = top, #cache.rows do
-    for line = 1, cache.rows[i][2] and 2 or 1 do
+    local row = cache.rows[i]
+    for line = 1, row[2] and 2 or 1 do
       if y > body.height then return end
       local on = body:row(y)
-      on:print(1, 1, unpack(cache.rows[i][line]))
-      if i == cache.at then on:apply(picked) end
+      if i == cache.at then on:print(1, 1, bar) end
+      on:print(row.key and 3 or 1, 1, unpack(row[line]))
+      if line == 1 and row.edge then on:print_right(1, row.edge) end
       cache.hits[y] = i
       y = y + 1
     end
@@ -604,8 +674,8 @@ rex.block_type{
     block_closed = function(self, event)
       local cache = self.cache
       -- The user quit it, and Rex would leave them in the pane beside it.
-      if cache.viewer and event.block_id == cache.viewer then
-        cache.viewer = nil
+      if (cache.viewers or {})[event.block_id] then
+        cache.viewers[event.block_id] = nil
         rex.session.focus_block{ block_id = self.id }
       end
       if cache.timer then read_agents(self) end
@@ -620,6 +690,12 @@ rex.block_type{
       description = "Show the thread selected in dffy, or go to the agent's pane.",
       keys = "enter",
       run = on_key(open),
+    },
+    diff = {
+      title = "Show Changes",
+      description = "Show the uncommitted changes of the working tree selected in dffy.",
+      keys = "d",
+      run = on_key(diff),
     },
     send = {
       title = "Have It Fixed",

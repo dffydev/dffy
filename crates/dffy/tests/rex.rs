@@ -256,6 +256,35 @@ fn stand_in(lua: &Lua, place: &Place) -> mlua::Result<Table> {
     Ok(test)
 }
 
+/// An agent's state is at the right edge of its first line. The second says
+/// what it does or waits for, and a reviewer at work has none.
+#[test]
+fn each_agents_state_is_at_the_edge() {
+    let rex = Rex::new();
+    let claude = rex.pane("claude", "idle");
+    rex.act("dffy_block", &claude, &[]);
+    rex.act("dffy_review_with_agent", &claude, &["stub"]);
+    rex.shows("nothing waits for you");
+    let reviewer = format!("block:{}", rex.test.get::<u32>("count").expect("a count"));
+    let edge = |name: &str, state: &str| format!("{name:<w$}{state}", w = 72 - state.len());
+
+    rex.call::<()>("reports", (reviewer.as_str(), "working", "Reading"));
+    rex.call::<()>("reports", (claude.as_str(), "done", "x".repeat(80)));
+    rex.shows(&format!(
+        "AGENTS\n{}\n▌   {}…\n{}\n\nTHREADS\nstub is reviewing",
+        edge("▌ ● claude", "done"),
+        "x".repeat(67),
+        edge("  ◐ stub · reviewer", "working"),
+    ));
+
+    rex.call::<()>("reports", (reviewer, "blocked", "Reading", "permission"));
+    rex.shows(&format!(
+        "{}\n    permission\n",
+        edge("  ● stub · reviewer", "needs you")
+    ));
+    rex.shows("nothing waits for you");
+}
+
 /// A review asked for while an agent is at work in the working tree starts
 /// when it stops, and not before. The user is at something else by then, so
 /// it takes no focus.
@@ -320,7 +349,7 @@ fn the_palette_works_from_the_block() {
     rex.finds_two();
     let claude = rex.pane("claude", "idle");
     rex.call::<()>("reports", (claude.as_str(), "idle"));
-    rex.shows(">wrong  Line 2 is off.");
+    rex.shows("▌ wrong  Line 2 is off.");
 
     rex.act("dffy_review_with_agent", &block, &["stub"]);
     rex.act("dffy_review", &block, &[]);
@@ -349,21 +378,21 @@ fn the_thread_selected_is_the_one_sent() {
     ];
     rex.listening(2);
     rex.act("dffy_block", &pane, &[]);
-    rex.shows(">wrong  Line 2 is off.");
+    rex.shows("▌ wrong  Line 2 is off.");
     rex.press(&["j"]);
-    rex.shows(">untested  Line 3 is off.");
+    rex.shows("▌ untested  Line 3 is off.");
     rex.press(&["shift+r", "esc"]);
-    rex.shows(">untested  Line 3 is off.");
+    rex.shows("▌ untested  Line 3 is off.");
     rex.press(&["f"]);
     rex.shows("SEND TO");
     let screen: String = rex.call("screen", ());
-    if !screen.contains(">claude") {
+    if !screen.contains("▌ claude") {
         rex.press(&["j"]);
     }
-    rex.shows(">claude");
+    rex.shows("▌ claude");
     rex.press(&["enter"]);
-    rex.shows("WITH AN AGENT  1\n>untested  Line 3 is off.\n>  a.rs:3 · with claude");
-    rex.shows("NEW  1\nwrong  Line 2 is off.");
+    rex.shows("WITH AN AGENT  1\n▌ untested  Line 3 is off.\n▌ a.rs:3 · with claude");
+    rex.shows("NEW  1\n  wrong  Line 2 is off.");
 }
 
 /// An answer can be read whole in the block, and settled there: resolved,
@@ -384,15 +413,15 @@ fn an_answer_is_read_and_settled_in_the_block() {
 
     let pane = rex.pane("claude", "idle");
     rex.act("dffy_block", &pane, &[]);
-    rex.shows("ANSWERED  1\n>wrong  Line 2 is off.\n>  a.rs:2 · claude: Fixed, with a test.\n");
+    rex.shows("ANSWERED  1\n▌ wrong  Line 2 is off.\n▌ a.rs:2 · claude: Fixed, with a test.\n");
     rex.shows("B.");
     rex.shows("The guard was missing in both callers.");
     rex.shows("enter open  r reply  x resolve  R review");
     rex.press(&["x"]);
     rex.shows("resolved: u takes it back");
-    rex.shows("NEW  1\n>untested");
+    rex.shows("NEW  1\n▌ untested");
     rex.press(&["u"]);
-    rex.shows("ANSWERED  1\n>wrong  Line 2 is off.");
+    rex.shows("ANSWERED  1\n▌ wrong  Line 2 is off.");
 
     let _session = rex.listen(&["--as", "claude"]);
     rex.listening(1);
@@ -404,7 +433,7 @@ fn an_answer_is_read_and_settled_in_the_block() {
         rex.test.get::<String>("asked").expect("asked"),
         "Reply to claude: "
     );
-    rex.shows("WITH AN AGENT  1\n>wrong  Line 2 is off.");
+    rex.shows("WITH AN AGENT  1\n▌ wrong  Line 2 is off.");
     rex.shows("Guard it once");
 }
 
@@ -426,6 +455,63 @@ fn quitting_the_viewer_goes_back_to_the_block() {
     assert_eq!(focused(), None);
     rex.call::<()>("close", viewer);
     assert_eq!(focused(), Some(block));
+}
+
+/// dffy opens between the block and the agents, at the full height, and the
+/// agents keep their panes. That of another working tree goes below it. Each
+/// goes back to the block when it's quit.
+#[test]
+fn dffy_opens_between_the_block_and_the_agents() {
+    let rex = Rex::new();
+    let other = tempfile::tempdir().expect("tempdir");
+    let other = other.path().canonicalize().expect("canonical");
+    let other = other.to_str().expect("utf-8");
+    rex.git(&["init", "-q", other]);
+    let claude = rex.pane("claude", "idle");
+    rex.call::<String>("pane", (other, "pi", "idle"));
+    rex.act("dffy_block", &claude, &[]);
+    let block = format!("block:{}", rex.test.get::<u32>("count").expect("a count"));
+    let arranged = || rex.call::<String>("arranged", ());
+    let last = || format!("block:{}", rex.test.get::<u32>("count").expect("a count"));
+    assert_eq!(arranged(), "(review | (claude / pi))");
+    rex.shows("enter go to claude  d diff  R review");
+
+    rex.press(&["d"]);
+    let first = last();
+    assert_eq!(arranged(), "(review | (dffy | (claude / pi)))");
+    rex.press(&["j", "d"]);
+    let second = last();
+    assert_eq!(arranged(), "(review | ((dffy / dffy) | (claude / pi)))");
+    let root = rex.root.display();
+    assert_eq!(
+        rex.opened(),
+        [format!("--watch in {root}"), format!("--watch in {other}")]
+    );
+
+    for viewer in [first, second] {
+        rex.call::<()>("close", viewer);
+        let focused: Option<String> = rex.test.get("focused").expect("read");
+        assert_eq!(focused.as_ref(), Some(&block));
+    }
+    assert_eq!(arranged(), "(review | (claude / pi))");
+}
+
+/// The list scrolls to the row selected in a small pane, and is whole again
+/// once the pane has room for it.
+#[test]
+fn a_pane_that_grows_shows_the_list_from_its_top() {
+    let rex = Rex::new();
+    rex.finds_two();
+    let pane = rex.pane("claude", "idle");
+    rex.act("dffy_block", &pane, &[]);
+    rex.press(&["j"]);
+    let small: String = rex.call("screen", 6);
+    assert!(
+        small.contains("▌ untested") && !small.contains("AGENTS"),
+        "{small}"
+    );
+    rex.shows("AGENTS\n");
+    rex.shows("▌ untested");
 }
 
 /// A reply is kept when there's no session to hand it to.
@@ -457,7 +543,7 @@ fn a_thread_opens_in_the_diff_that_has_its_file() {
     rex.dffy(&["findings", "apply", "--as", "pi"], found);
     let pane = rex.pane("claude", "idle");
     rex.act("dffy_block", &pane, &[]);
-    rex.shows(">wrong  New.");
+    rex.shows("▌ wrong  New.");
     rex.press(&["enter", "j", "enter"]);
     let opened = rex.opened();
     assert!(opened[0].starts_with("--watch --thread "), "{opened:?}");
@@ -502,9 +588,9 @@ fn other_threads_are_listed_while_a_rebase_is_stopped() {
     let pane = rex.pane("claude", "idle");
     rex.act("dffy_block", &pane, &[]);
     rex.press(&["j"]);
-    rex.shows(">1 other open thread");
+    rex.shows("▌ 1 other open thread");
     rex.press(&["enter"]);
-    rex.shows("OTHER OPEN THREADS\n>Name it");
+    rex.shows("OTHER OPEN THREADS\n▌ Name it");
     rex.press(&["enter"]);
     let opened = rex.opened();
     assert!(opened[0].starts_with("--watch --thread "), "{opened:?}");

@@ -18,24 +18,23 @@ dffy rex remove    # take them out
 
 ```
 AGENTS
-claude  Say who gets live events
-  working
-pi  review
-  done
+  ◐ claude                               working
+    Say who gets live events
+  ● pi · reviewer                           done
 
 ANSWERED  1
-untested  No test covers a refund.
-  bank.py:8 · claude: Fixed, with a test.
+▌ untested  No test covers a refund.
+▌ bank.py:8 · claude: Fixed, with a test.
 
 NEW  1
-wrong  Divides by 0.
+  wrong  Divides by 0.
   orders.py:42 · pi ran it
 
 WITH AN AGENT  1
-unsafe  Prints the token.
+  unsafe  Prints the token.
   login.py:17 · with claude
 
-3 other open threads
+  3 other open threads
 ────────────────────────────────────────────────
 bank.py:8
 No test covers a refund.
@@ -48,7 +47,7 @@ enter open · r reply · x resolve · R review
 
 A review with it goes like this:
 
-1. `R` has an agent review your changes. What it finds shows under `NEW`.
+1. `d` opens the changes in dffy, where you can read them and [have them checked](viewer.md#checking-a-change). Or `R` starts an agent in a pane to review them. What either finds shows under `NEW`.
 2. `f` has the finding you select fixed by your agent's session, and it moves to `WITH AN AGENT`.
 3. The answer shows under `ANSWERED`. Read it below the list, then press `x` if you're done with it. If you aren't, `r` tells the agent what's left to do.
 
@@ -62,6 +61,7 @@ It lists the current branch's threads from your own changes' comments file, not 
 | Key | Does |
 |---|---|
 | `enter` | Opens the thread in dffy, or goes to the agent's pane. `q` in dffy comes back |
+| `d` | Opens the working tree's uncommitted changes in dffy, or goes to the dffy that's open there |
 | `f` | Sends a new thread to the agent's session that listens ([viewer.md](viewer.md#sending-to-a-running-session)). If it isn't clear which, you pick |
 | `r` | Replies, and sends the thread as `f` does. When it reaches no session, your reply is kept |
 | `x` | Resolves the thread. `u` takes the last one back |
@@ -72,6 +72,8 @@ It lists the current branch's threads from your own changes' comments file, not 
 ```lua
 rex.bind("cmd+shift+r", "dffy_block")
 ```
+
+dffy opens between the block and the panes right of it, so your agents keep theirs. With a dffy open in the tab already, for another working tree, the new one shares its space.
 
 If an agent is still at work in the working tree, `R` offers to wait until it stops, since a finding on lines that change meanwhile is lost. Press `R` again to take that back.
 

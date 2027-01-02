@@ -282,7 +282,7 @@ Writes a reply, as `dffy comments apply` does. An agent started by the viewer's 
 }
 ```
 
-- The author is `clientInfo`'s name from `initialize`, without control characters, up to 64 characters. It's `dffy mcp` when there's none, as for every 2026-07-28 client, or when the name reads as `you` ([comments.md](comments.md#who-you-is)).
+- The author is `clientInfo`'s name, from `initialize` or the request's `_meta`, without control characters, up to 64 characters. It's `dffy mcp` when there's none, or when the name reads as `you` ([comments.md](comments.md#who-you-is)).
 - The reply is never yours. On a code host's review it shows `private`, and `P` skips it until `A` on its thread makes it yours ([comments.md](comments.md#drafts)).
 - A reply starting with `@claude` asks no agent.
 - An unknown id is a tool error, and nothing is written.

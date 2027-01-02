@@ -599,8 +599,8 @@ struct Server<'a> {
     /// An `initialize` came: requests without the per-request metadata are
     /// served as the legacy revision it chose.
     legacy: bool,
-    /// The client's name, as `initialize`'s `clientInfo` gives it: who the
-    /// replies it writes are by.
+    /// The client's name, from `initialize`'s `clientInfo` or the one in the
+    /// request's `_meta`: who the replies it writes are by.
     client: Option<String>,
     /// `definitions`' navigators and the uses it found.
     navigation: Navigation,
@@ -710,16 +710,15 @@ impl Server<'_> {
     /// The result of request `method`, as the members of its object.
     fn request(&mut self, method: &str, params: Option<&Value>) -> Result<String, Fault> {
         if method == "initialize" {
-            let info = params.and_then(|p| p.get("clientInfo"));
-            // Shown as the author; `you` is how the user's own comments
-            // show.
-            self.client = (info.and_then(|i| i.get("name")).and_then(Value::as_str))
-                .map(|n| n.chars().filter(|c| !c.is_control()).collect::<String>())
-                .map(|n| n.trim().chars().take(64).collect::<String>())
-                .filter(|n| !n.is_empty() && !review::reads_as_you(n));
+            self.client = client_name(params.and_then(|p| p.get("clientInfo")));
             return Ok(self.initialize(params));
         }
         let era = era(params, self.legacy || method == "ping")?;
+        if era == Era::Modern {
+            let meta = params.and_then(|p| p.get("_meta"));
+            self.client =
+                client_name(meta.and_then(|m| m.get("io.modelcontextprotocol/clientInfo")));
+        }
         let members = match (method, era) {
             ("ping", Era::Legacy) => String::new(),
             ("server/discover", Era::Modern) => {
@@ -846,6 +845,15 @@ impl Server<'_> {
         }
         Ok(s)
     }
+}
+
+/// The name in a client's `info`, as it's shown for an author. One that reads
+/// as `you` is none, as that's how the user's own comments show.
+fn client_name(info: Option<&Value>) -> Option<String> {
+    (info.and_then(|i| i.get("name")).and_then(Value::as_str))
+        .map(|n| n.chars().filter(|c| !c.is_control()).collect::<String>())
+        .map(|n| n.trim().chars().take(64).collect::<String>())
+        .filter(|n| !n.is_empty() && !review::reads_as_you(n))
 }
 
 /// How a request without `initialize` before it is served: by its

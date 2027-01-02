@@ -2015,6 +2015,29 @@ fn a_reply_is_by_the_clients_printable_name_never_yours() {
     }
 }
 
+/// A client of the 2026-07-28 protocol sends no `initialize`, and its name
+/// with each request.
+#[test]
+fn a_reply_is_by_the_name_sent_with_the_request() {
+    let repo = repo();
+    let d = repo.path();
+    suggested(d);
+    let mut server = Server::start(d);
+    let meta = MODERN_META.replace(
+        r#""_meta":{"#,
+        r#""_meta":{"io.modelcontextprotocol/clientInfo":{"name":"claude-code","version":"1"},"#,
+    );
+    let (line, value) = server.request(
+        "tools/call",
+        &format!(r#""name":"reply_to_thread","arguments":{{"id":"s1","text":"Done."}},{meta}"#),
+    );
+    let author = (value.get("result"))
+        .and_then(|r| r.get("structuredContent"))
+        .and_then(|s| s.get("author"))
+        .and_then(Value::as_str);
+    assert_eq!(author, Some("claude-code"), "{line}");
+}
+
 /// `apply_suggestion` has the viewer put a thread's suggestion in the
 /// working tree, saying where. The thread moves to the lines it put there,
 /// placed rather than lost, and its suggestion is marked applied, which a

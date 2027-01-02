@@ -20,6 +20,10 @@ Plugins and features marked experimental can still change between releases.
 - In Rex, `Dffy: Go to Thread…` and `Dffy: Open Threads…` open dffy below a narrow pane instead of beside it, and say so when the thread's file isn't in the change any more.
 - In Rex, a thread on an untracked file opens at the thread instead of on another file.
 
+### Fixed
+
+- What an agent writes through MCP is signed with its name instead of `dffy mcp` when it speaks the 2026-07-28 version of the protocol, as newer versions of Claude Code do.
+
 ## 0.16.2 (2026-12-31)
 
 ### Changed
